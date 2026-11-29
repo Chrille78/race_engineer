@@ -1,0 +1,4 @@
+211339 = both
+211331 = understeer
+211102 = really difficult to drive this car
+210652 = no stay out

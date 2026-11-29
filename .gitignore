@@ -1,0 +1,12 @@
+__pycache__/
+ljudcache/
+loggar/
+inspelningar/
+minne/
+rostprov/
+stamningsprov/
+vosk-model-small-en-us-0.15/
+*.onnx
+tal0.wav
+tal1.wav
+uttal_test.wav
