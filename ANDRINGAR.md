@@ -1239,3 +1239,30 @@ Testerna finns i `tests/test_version_ar.py`. Varje punkt ar kontrollerad mot tid
 432. **Setupradet i garaget:** ar andringen redan gjord sager han det i stallet for siffrorna (11:47:51).
 
 Replikbanken: nya mallar svar_protest, svar_tt_ensam och setup_redan_gjord. Inga aldre tester har andrats.
+
+
+# Version as: loggarna 2026-12-03 (race 18:42, time trial i Baku 18:59)
+
+Testerna finns i `tests/test_version_as.py`. Varje punkt ar kontrollerad mot tidigare andringar. Andring 382 ("go" = both) och version am (otydlig blandning av in och ut ger en ny fraga) ligger kvar. Punkt 446 bygger vidare pa version ah och ar.
+
+433. **"Does Verstappen get a penalty?"** ar en egen fraga och tolkas inte som balans pa ordet "snapping" (18:48:30). Svaret kommer fran spelets straff for den bilen, annars "with the stewards" om teamet anmalt kontakten, annars "nothing from the stewards". Utan namn galler bilen du senast hade kontakt med.
+434. **Egna straff och varningar kastas inte nar du trycker pa radion,** och de far vanta 40 s i kon (18:45:07: varningen for kontakten med Hamilton hordes aldrig).
+435. **Inga "we'll ask the stewards"** inom 60 s efter att du sjalv fatt skulden for en kontakt med samma bil (18:45:45).
+436. **Berattelsen efter racet** namner det storsta tappet pa en gang (16 platser pa varv 5) och den hardaste kontakten, inte den forsta (18:50:34).
+437. **"Entry and exit"** (aven "entry end exit") ar "both" pa fragan om ingang/utgang (18:48:58-18:49:07).
+438. **"All corner"** (hors "our corner"), "whole corner" och "all the way through" ar ocksa "both" (18:46:15).
+439. **"What should I change?"** ger senaste setupradet, med siffror i garaget. Finns inget rad fragar han fram eller bak (19:07:01).
+440. **Vaggen ar inte track limits:** brott 30 ger "You touched the wall there." och raknas inte som "same corner again" (20:27:23, 20:31:02).
+441. **"No grip coming out of corner"** ger "front or rear?" och sedan rad for utgangen, utan "Turn-in or getting on the power?" (20:30:11-20:30:28).
+442. **Ingen "How's the car?"** inom 30 s efter en avakning, kontakt eller vaggtraff, aven i time trial (19:08:21, 20:21:18, 20:30:00).
+443. **Time trial:** inga forarnamn som gissning ("Did you mean where's Perez?", 20:36:54).
+444. **"Three gone in a row"** kommer efter "lap deleted", i samma meddelande (20:30:56 och 20:31:02).
+445. **Resursraden** skrivs var 10:e minut i paus, meny och garage, i stallet for varje minut.
+
+Inte ett fel: "didn't say" (19:07:24) fick inget svar eftersom du tryckte pa radion igen innan svaret hann borja.
+
+Replikbanken: nya mallar svar_annan_straff, svar_annan_straff_utan_orsak, svar_annan_varning, svar_annan_varning_utan_orsak, svar_annan_vi, svar_annan_domare, svar_annan_inget, svar_annan_inget_utan_namn, berattelse_tapp, berattelse_tapp_kontakt, varv_struket_vagg och fraga_setup_vad. Fraslistan har fatt fragor om straff och "what should I change".
+
+Ett aldre test har andrats avsiktligt: `test_logg_1101b.test_vaggkorning_raknas` vantade sig "track limits" for vaggen (brott 30). Nu vantar det sig vaggen (punkt 440).
+
+**Verifierat:** 792 tester (29 nya), grona med 24 slumpfron. De nya fraserna ar inte provade mot Vosk.

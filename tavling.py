@@ -14,7 +14,7 @@
 
 import time
 
-VERSION = "2026-11-28 aq"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-03 as"   # visas vid start, sa att man ser om filen ar bytt
 
 PAR_SEK = 2.0          # sa lange en straffhandelse vantar pa sin raknare i LapData
 KONTAKT_VANTA = 1.5    # sek innan en kontakt sags (skadeanropet hinner komma forst)
@@ -29,6 +29,10 @@ AVTJANAT_MAX = 60
 STRUKET_BEKRAFTA = 2.5 # sek: traning/time trial, spelets flagga for pagaende varv maste bekrafta
 MOT_MIG_VANTA = 2.0    # sek: "not your fault" vantar, du kan ha fatt ett eget straff for samma
 SAMMA_STALLE = 150     # meter: track limits sa nara en tidigare = samma stalle (beraknat)
+EGEN_LIVSTID = 40      # version as: sek ett eget straff/varning far vanta i kon (fragor och svar fore)
+EGEN_SKULD_SEK = 60    # version as: eget kollisionsstraff med samma bil sa nyss -> inga "stewards"
+ANDRAS_MAX = 300       # version as: sek, "does he get a penalty?" galler kontakter och straff sa nyss
+VAGG = 30              # infringement 30: lap invalidated wall riding (inte track limits)
 
 # Infringement types (appendix i specen) -> orsak i repliken
 ORSAK_EN = {
@@ -66,6 +70,11 @@ class Tavling:
         self.straff = []           # PENA att saga: {"tid", "d", "sida"}
         self.eget_kollstraff = self.annans_kollstraff = 0.0
         self.eget_koll_annan = None   # bilen i ditt senaste kollisionsstraff
+        self.eget_koll_typ = None     # version as: 5 = varning, annars straff
+        self.andras_straff = {}       # version as: bil -> (tid, typ, brott), spelets PENA
+        self.senaste_kontakt_annan = None   # version as: (tid, bil) for "does he get a penalty?"
+        self.vagg_tid = -1e9          # version as: senaste varv som strukits for vaggen
+        self.struket_brott = {}       # version as: varv -> brott (30 = vaggen)
         self.banan_platser = []       # m pa varvet for dina track limits i passet
         self.struket_varv = {}        # traning/time trial: varv -> tidigare track limits dar
         self.domare_namnda = set()    # forare vars kontakt redan tagits till domarna
@@ -101,12 +110,18 @@ class Tavling:
         t, jag = self.t, self.t.jag()
         if d["brott"] in TYSTA_BROTT or not jag:
             return
+        if d["bil"] != t.spelare and d["typ"] in (0, 1, 4, 5):
+            self.andras_straff[d["bil"]] = (nu, d["typ"], d["brott"])
         if d["bil"] == t.spelare:
             if d["brott"] in KOLLISION:
                 self.eget_kollstraff = nu
                 self.eget_koll_annan = d["annan"]
+                self.eget_koll_typ = d["typ"]
+            if d["typ"] in STRUKET and d["brott"] == VAGG:
+                self.vagg_tid = nu
             post = {"tid": nu, "d": d, "sida": None}
-            if self._raknas_som_banan(d):
+            if self._raknas_som_banan(d) and d["brott"] != VAGG:
+                # Version as: vaggen ar inte track limits och inte "samma kurva igen"
                 post["samma"] = self._samma_stalle(d.get("distans"))
                 post["skamt"] = self._kurv_skamt(d.get("distans"))
             self.straff.append(post)
@@ -127,6 +142,7 @@ class Tavling:
 
     def _kollision(self, d, nu):
         self.senaste_kontakt_tid = nu         # version aj: bilfragan vantar efter denna
+        self.senaste_kontakt_annan = (nu, d["annan"])
         if d["grad"] < 1 or nu - self.kontakt_sagd < KONTAKT_PAUS:
             return
         if self.p.startfas(nu) or self.t.i_depan():
@@ -161,6 +177,7 @@ class Tavling:
                 self.straff.remove(s)
         rivaler = []                        # version am: andras straff efter dina
         banan = []                          # track limits-varningar: en rad for alla
+        egna = False                        # version as: ditt eget straff finns med
         self._banan_samma = [0]
         for s in list(self.straff):
             gammal = nu - s["tid"] > (RIVAL_MAX if s["sida"] else MAX_VANTA)
@@ -176,6 +193,7 @@ class Tavling:
                 continue
             text, p = self._text(s, r)
             if text:
+                egna = egna or not s["sida"]
                 if s["sida"] == "mot_mig":
                     rivaler.append(text)        # version am: din egen forst, "as well" efter
                 else:
@@ -190,10 +208,14 @@ class Tavling:
                          else self.b.mall("varning_banan_utan_antal"),
                          self._samma_text(max(self._banan_samma))]
             prio = min(prio, 3)
+        egna = egna or bool(banan)
         klara += rivaler
         self.raknare = [r for r in self.raknare if nu - r["tid"] <= MAX_VANTA]
         if klara:
-            self.radio.sag(" ".join(k for k in klara if k), prio, amne="straff", livstid=20)
+            # Version as: egna straff och varningar kastas inte av radioknappen och far vanta
+            # langre (loggen 2026-12-03 18:45:07: varningen hordes aldrig)
+            self.radio.sag(" ".join(k for k in klara if k), prio, amne="straff",
+                           livstid=EGEN_LIVSTID if egna else 20, ptt_kvar=egna)
 
     def _parning(self):
         """Varje straffhandelse far en egen okning i raknaren (i tur och ordning).
@@ -293,6 +315,7 @@ class Tavling:
             varv = d["varv"]                  # handelsen gallde varvet som just tog slut
         if varv:
             self.struket_varv[varv] = s.get("samma", 0)
+            self.struket_brott[varv] = d["brott"]
             if s.get("skamt"):
                 self._struket_skamt[varv] = s["skamt"]
         return "slang"
@@ -301,12 +324,16 @@ class Tavling:
         """Time trial: varvet startades om. Track limits fran det avbrutna forsoket galler
         inte langre (version ai)."""
         self.struket_varv.pop(varv, None)
+        self.struket_brott.pop(varv, None)
 
     def struket_tillagg(self, varv):
         """Till varvtiden nar spelet strok varvet: 'Track limits. Same corner again.'"""
         if varv not in self.struket_varv:
             return None
         n = self.struket_varv.pop(varv)
+        if self.struket_brott.pop(varv, None) == VAGG:
+            # Version as: brott 30 ar vaggen, inte track limits (loggen 2026-12-03 20:27:23)
+            return self.b.mall("varv_struket_vagg")
         return " ".join(x for x in (self.b.mall("varv_struket_banan"), self._samma_text(n),
                                     self._struket_skamt.pop(varv, None)) if x)
 
@@ -367,7 +394,7 @@ class Tavling:
             return                          # gammalt, eller skadeanropet tar hand om det
         namn = self.t.namn[k["annan"]] if k["annan"] < len(self.t.namn) else None
         hard = k["grad"] >= 2
-        self.p.berattelse.kontakt(namn)       # till berattelsen efter racet
+        self.p.berattelse.kontakt(namn, k["grad"])   # till berattelsen efter racet
         # Version ah: ingen "how's the car" direkt efter krocken. Den kommer nar du hunnit
         # kanna pa bilen i nagra kurvor (radioplan.planera_bilfraga).
         efter = None
@@ -385,7 +412,7 @@ class Tavling:
         if text and self.radio.sag(text, 2, amne="kontakt", livstid=8, efter=efter):
             self.kontakt_sagd = nu
             if k["grad"] >= DOMAR_GRAD and namn not in self.domare_namnda:
-                self.domar_koll = {"tid": k["tid"], "namn": namn}
+                self.domar_koll = {"tid": k["tid"], "namn": namn, "bil": k["annan"]}
 
     def _domar_koll(self, nu):
         """Kontakten sades och du fick inget straff for den: teamet tar det till domarna.
@@ -396,10 +423,41 @@ class Tavling:
         self.domar_koll = None
         if self.eget_kollstraff >= k["tid"] - 1 or self.annans_kollstraff >= k["tid"] - 1:
             return
+        if (k.get("bil") is not None and self.eget_koll_annan == k["bil"]
+                and k["tid"] - self.eget_kollstraff <= EGEN_SKULD_SEK):
+            # Version as: du fick nyss skulden for en kontakt med samma bil (loggen
+            # 2026-12-03 18:45:07 varning, 18:45:45 "We'll ask the stewards ... Hamilton")
+            return
         kod = "kontakt_domare" if k["namn"] else "kontakt_domare_utan_namn"
         text = self.b.mall(kod, namn=k["namn"]) if k["namn"] else self.b.mall(kod)
         if text and self.radio.sag(text, 3, amne="kontakt_domare", livstid=15):
             self.domare_namnda.add(k["namn"])
+
+    def svar_andras_straff(self, bil=None):
+        """Version as: "Does Verstappen get a penalty?" Bilen du namner, annars den du
+        senast hade kontakt med. Bara spelets PENA och det teamet sjalvt gjort."""
+        t, m, nu = self.t, self.b.mall, time.time()
+        if bil is None and self.senaste_kontakt_annan:
+            tid, annan = self.senaste_kontakt_annan
+            if nu - tid <= ANDRAS_MAX:
+                bil = annan
+        namn = t.namn[bil] if bil is not None and bil < len(t.namn) else None
+        if not namn:
+            return m("svar_annan_inget_utan_namn")
+        straff = self.andras_straff.get(bil)
+        if straff and nu - straff[0] <= ANDRAS_MAX:
+            _, typ, brott = straff
+            orsak = ORSAK_EN.get(brott)
+            if typ == 5:
+                return (m("svar_annan_varning", namn=namn, orsak=orsak) if orsak
+                        else m("svar_annan_varning_utan_orsak", namn=namn))
+            return (m("svar_annan_straff", namn=namn, orsak=orsak) if orsak
+                    else m("svar_annan_straff_utan_orsak", namn=namn))
+        if self.eget_koll_annan == bil and nu - self.eget_kollstraff <= ANDRAS_MAX:
+            return m("svar_annan_vi", namn=namn)
+        if namn in self.domare_namnda:
+            return m("svar_annan_domare", namn=namn)
+        return m("svar_annan_inget", namn=namn)
 
     def ta_avtjanat(self, nu):
         """For depa-utfarten: avtjanat straff ('drive-through'/'stop-go') eller None."""

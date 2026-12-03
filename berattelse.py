@@ -6,10 +6,11 @@
 
 from rapporter import varvtid
 
-VERSION = "2026-11-28 aq"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-03 as"   # visas vid start, sa att man ser om filen ar bytt
 
 STOPP_SATTA = 2      # varv efter utfarten innan placeringen efter stoppet raknas
 MAX_MENINGAR = 4
+TAPP_MINST = 3       # version as: platser tappade pa en gang som namns i berattelsen
 
 
 class Berattelse:
@@ -19,18 +20,25 @@ class Berattelse:
         self.nollstall()
 
     def nollstall(self):
-        self.kontakter = []            # (varv, namn, sessionstid)
+        self.kontakter = []            # (varv, namn, sessionstid, grad)
+        self.tappen = []               # version as: (varv, platser, sessionstid)
         self.snabbast = False
 
-    def kontakt(self, namn):
+    def kontakt(self, namn, grad=1):
         jag = self.t.jag()
         if namn and jag and self.t.ar_race():
-            self.kontakter.append((jag.varv, namn, self.t.sessionstid))
+            self.kontakter.append((jag.varv, namn, self.t.sessionstid, grad))
+
+    def tapp(self, varv, platser):
+        """Version as: stort tapp (fran radioplanen, samma som "Okay, that hurt")."""
+        if self.t.ar_race() and varv and platser >= TAPP_MINST:
+            self.tappen.append((varv, platser, self.t.sessionstid))
 
     def flashback(self, sessionstid):
         """Version aq: kontakter som spolats bort finns inte i berattelsen (loggen
         2026-11-28 19:40:59: Leclerc fore en flashback)."""
         self.kontakter = [k for k in self.kontakter if len(k) < 3 or k[2] <= sessionstid]
+        self.tappen = [k for k in self.tappen if k[2] <= sessionstid]
 
     def snabbaste_varv(self):
         self.snabbast = True
@@ -85,10 +93,24 @@ class Berattelse:
         return self.b.mall("berattelse_varv", varv=basta[0], platser=basta[1])
 
     def _kontakt(self):
+        """Version as: den hardaste kontakten (forsta vid lika), inte den forsta. Loggen
+        2026-12-03 18:50:34: en latt beroring pa varv 1 "cost us", fast den harda var varv 2."""
         if not self.kontakter:
             return None
-        varv, namn = self.kontakter[0][:2]
-        return self.b.mall("berattelse_kontakt", namn=namn, varv=varv)
+        k = max(self.kontakter, key=lambda x: (x[3] if len(x) > 3 else 1, -x[0]))
+        return self.b.mall("berattelse_kontakt", namn=k[1], varv=k[0])
+
+    def _tapp(self):
+        """Version as: det storsta tappet pa en gang (loggen 2026-12-03: 16 platser pa sista
+        varvet namndes inte). Kontakt pa samma varv namns i samma mening."""
+        if not self.tappen:
+            return None
+        varv, platser, _ = max(self.tappen, key=lambda x: x[1])
+        kontakt = [k for k in self.kontakter if k[0] == varv]
+        if kontakt:
+            return self.b.mall("berattelse_tapp_kontakt", varv=varv, platser=platser,
+                               namn=kontakt[-1][1])
+        return self.b.mall("berattelse_tapp", varv=varv, platser=platser)
 
     def _mal(self, pos, grid):
         if not pos:
@@ -118,7 +140,8 @@ class Berattelse:
         delar = [self._start(grid)]
         stopp = self._stopp()
         delar.append(stopp or self._varv_vinst())
-        delar.append(self._kontakt())
+        tapp = self._tapp()
+        delar.append(tapp or self._kontakt())    # version as: tappet forst, det kostade mest
         delar = [d for d in delar if d][:MAX_MENINGAR - 1]
         if len(delar) < 2:
             delar.append(self._basta_varv())

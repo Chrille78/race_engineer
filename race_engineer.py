@@ -33,17 +33,18 @@ from samtal import FRASER, GISSNINGSBARA, Samtal, forstar
 from telemetri import Telemetri
 
 MAPP = os.path.dirname(os.path.abspath(__file__))
-VERSION = "2026-11-29 ar"
+VERSION = "2026-12-03 as"
 # Vilken version varje fil ska ha. Bara filer som andrats far ny version.
-FORVANTAT = {"telemetri": "2026-11-27 ap", "samtal": "2026-11-29 ar", "radioplan": "2026-11-29 ar",
-             "rapporter": "2026-11-27 ap", "radio": "2026-11-27 ap", "radio_effekt": "2026-11-27 ap",
+FORVANTAT = {"telemetri": "2026-11-27 ap", "samtal": "2026-12-03 as", "radioplan": "2026-12-03 as",
+             "rapporter": "2026-11-27 ap", "radio": "2026-12-03 as", "radio_effekt": "2026-11-27 ap",
              "ptt": "2026-11-14 ak", "replikbank": "2026-11-15 am", "historik": "2026-11-01 x",
-             "tavling": "2026-11-28 aq", "dack": "2026-11-29 ar", "rivaler": "2026-11-15 am",
-             "fokus": "2026-11-29 ar",
+             "tavling": "2026-12-03 as", "dack": "2026-12-03 as", "rivaler": "2026-11-15 am",
+             "fokus": "2026-12-03 as",
              "energi": "2026-11-29 ar", "strategi": "2026-11-08 ah",
              "stallorder": "2026-11-29 ar", "minne": "2026-11-16 an", "coach": "2026-11-15 am",
-             "taktik": "2026-11-04 ad", "berattelse": "2026-11-28 aq", "loggfil": "2026-11-15 am",
-             "kurvor": "2026-11-07 ag", "setupjamfor": "2026-11-12 aj"}
+             "taktik": "2026-11-04 ad", "berattelse": "2026-12-03 as", "loggfil": "2026-11-15 am",
+             "kurvor": "2026-11-07 ag", "setupjamfor": "2026-11-12 aj",
+             "resurs": "2026-12-03 as"}
 UPPREPNING_MINST = 3   # "Avslutat": repliker som sagts minst sa manga ganger listas
 PAUS_EFTER = 3   # sek efter paus/flashback: ett tomt tryck far inget "say again"
 MODULER = list(FORVANTAT)
@@ -410,7 +411,7 @@ def main():
                 pass
             nu = time.time()
             motor.tick(nu)
-            resurs.tick(nu, radio)
+            resurs.tick(nu, radio, motor.aktiv)     # version as: sallan i pausen
     except KeyboardInterrupt:
         rader = upprepningar(radio)
         if rader:

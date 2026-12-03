@@ -24,7 +24,7 @@ from taktik import Taktik
 from tavling import Tavling
 from telemetri import DACK_EN, VADER_EN
 
-VERSION = "2026-11-29 ar"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-03 as"   # visas vid start, sa att man ser om filen ar bytt
 
 AMNE_PAUS = 120     # sekunder innan samma amne ar lika intressant igen
 TAPP_GRANS = 3      # sa manga placeringar inom TAPP_FONSTER = "stort tapp" (t.ex. spinn)
@@ -620,9 +620,16 @@ class Radioplan:
 
     def _ingen_bilfraga(self):
         """Version ar: inte pa in-/utvarvet och inte pa sista varvet i ett race (loggen
-        2026-11-29 11:25:23: "How does the car feel?" sekunder fore malgang)."""
+        2026-11-29 11:25:23: "How does the car feel?" sekunder fore malgang).
+        Version as: inte heller strax efter en avakning, kontakt eller vaggtraff, du maste
+        hinna kanna pa bilen (loggen 2026-12-03 19:08:21, 20:21:18, 20:30:00)."""
         kvar = self.t.varv_kvar() if self.t.ar_race() else None
-        return self._depa_varv() or (kvar is not None and kvar <= 1)
+        if self._depa_varv() or (kvar is not None and kvar <= 1):
+            return True
+        senast = max(self.t.incident_tid or -1e9,
+                     getattr(self.tavling, "senaste_kontakt_tid", -1e9),
+                     getattr(self.tavling, "vagg_tid", -1e9))
+        return time.time() - senast < BILFRAGA_VANTA
 
     def duell_nara(self):
         """Bil inom en sekund framfor eller bakom (spelets avstand)."""
@@ -991,6 +998,7 @@ class Radioplan:
         if n >= TAPP_GRANS and stabil and (self.tapp is None or nu - self.tapp["tid"] > 60):
             fran = jag.pos - n
             self.tapp = {"fran": fran, "botten": jag.pos, "tid": nu, "upp": 0}
+            self.berattelse.tapp(jag.varv, n)      # version as: till berattelsen efter racet
             self.position_sagd = nu
             if nu - self._incident_tapp_tid < 20:
                 return                      # lagesbeskedet efter incidenten sa det redan
@@ -1199,14 +1207,21 @@ class Radioplan:
         if nr not in (self.t._spelar_varv or {}) and nu < tid + SPELETS_BESKED:
             return                          # vanta pa spelets besked om varvet (paket 11)
         self._varvtid = None
+        i_rad = None
         if self.h.varv and self.h.varv[-1]["nr"] == nr:
-            self.fokus.tt_varv(self.h.varv[-1])   # version al: ogiltiga i rad, jamnhet
+            # version al: ogiltiga i rad, jamnhet. Version as: "three in a row" sags efter
+            # "lap deleted", i samma meddelande (loggen 2026-12-03 20:30:56 och 20:31:02)
+            i_rad = self.fokus.tt_varv(self.h.varv[-1], sag=False)
         if nu - self._pb_tid < 5 or not self.h.varv or self.h.varv[-1]["nr"] != nr:
+            if i_rad:
+                self.radio.sag(i_rad, 3, amne="tt_fokus")
             return
         text = self.r.tempo(rutin=True)
         if text and self.h.varv[-1]["ogiltig"]:
             tillagg = self.tavling.struket_tillagg(nr)   # track limits, samma kurva igen
             text = f"{text} {tillagg}" if tillagg else text
+        if i_rad:
+            text = f"{text} {i_rad}" if text else i_rad
         if text and self.radio.sag(text, 3, amne="varvtid", livstid=10):
             self.amne_tid["tempo"] = nu
             self.amne_nyckel["tempo"] = round(self.h.varv[-1]["tid"], 1)

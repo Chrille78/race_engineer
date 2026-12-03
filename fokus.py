@@ -10,7 +10,7 @@ import time
 
 from rapporter import tiondelar, varvtid
 
-VERSION = "2026-11-29 ar"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-03 as"   # visas vid start, sa att man ser om filen ar bytt
 
 OGILTIGA_I_RAD = 3     # sa manga ogiltiga varv i rad -> "slapp till 90 %, ett rent varv"
 LUGN_VANTA = 4.0       # sek efter krasch/omstart innan han sager nagot
@@ -73,11 +73,13 @@ class Fokus:
             nollstall()
 
     # ---------- Time trial ----------
-    def tt_varv(self, v):
-        """Ett avslutat varv med spelets slutgiltiga besked (traning/time trial)."""
+    def tt_varv(self, v, sag=True):
+        """Ett avslutat varv med spelets slutgiltiga besked (traning/time trial).
+        Version as: sag=False ger texten om ogiltiga i rad i stallet (sags med varvtiden)."""
         if not self.t.ar_tidskorning():
-            return
+            return None
         self.run_varv.append(v)
+        text = None
         if v["ogiltig"]:
             self.ogiltiga += 1
         else:
@@ -85,8 +87,12 @@ class Fokus:
         if self.ogiltiga >= OGILTIGA_I_RAD and not self._ogiltig_sagd:
             self._ogiltig_sagd = True
             print(f"  [fokus] {self.ogiltiga} ogiltiga varv i rad")
-            self.p.mall("tt_ogiltiga_i_rad", prio=3, amne="tt_fokus")
+            if sag:
+                self.p.mall("tt_ogiltiga_i_rad", prio=3, amne="tt_fokus")
+            else:
+                text = self.b.mall("tt_ogiltiga_i_rad")
         self._jamnhet(v)
+        return text
 
     def _jamnhet(self, v):
         if v["ogiltig"] or v.get("incident") or v.get("pit"):

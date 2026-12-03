@@ -31,7 +31,7 @@ except ImportError:          # inte Windows: tyst testlage
 import radio_effekt
 from radio_effekt import skapa_wav
 
-VERSION = "2026-11-27 ap"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-03 as"   # visas vid start, sa att man ser om filen ar bytt
 
 LIVSTID = {1: 12, 2: 15, 3: 8, 4: 5}  # sekunder ett meddelande far vanta i kon
 # (1 = 12 s: tva kritiska samtidigt, t.ex. safety car + rod flagg, ska bada hinna sagas)
@@ -155,7 +155,7 @@ def rensa_cache(mapp, dagar, nu=None):
 class Meddelande:
     __slots__ = ("prio", "text", "amne", "skapad", "klar_fran", "giltig_till", "villkor",
                  "fran_forare", "gen", "efter", "behall", "vanta_svar", "stamning", "jubel",
-                 "roll")
+                 "roll", "ptt_kvar")
 
 
 class Radio:
@@ -284,7 +284,8 @@ class Radio:
 
     # ---------- Styrning ----------
     def sag(self, text, prio=3, amne=None, livstid=None, villkor=None, fran_forare=False,
-            fordrojning=0.0, efter=None, behall=False, vanta_svar=0.0, roll=None):
+            fordrojning=0.0, efter=None, behall=False, vanta_svar=0.0, roll=None,
+            ptt_kvar=False):
         """Lagger ett meddelande i kon. True = accepterat (inte samma sak som spelat:
         anvand efter=funktion(spelad) for att fa veta det)."""
         if not text:
@@ -306,6 +307,7 @@ class Radio:
             m.vanta_svar = vanta_svar    # en fraga: tyst sa lange efter att den spelats
             m.gen = 0
             m.roll = roll                # version al: \"stallchef\" = stallchefens rost
+            m.ptt_kvar = ptt_kvar        # version as: kastas inte nar du trycker pa radion
             m.stamning, m.jubel = "lugn", 0.0
             if self.stamning_for:
                 try:
@@ -330,7 +332,9 @@ class Radio:
         with self._las:
             self.ptt_aktiv = True
             self._ptt_start = self.klocka()
-            self._kasta([m for m in self._ko if m.prio != 1])
+            # Version as: egna straff och varningar ligger kvar (loggen 2026-12-03 18:45:07:
+            # varningen for kontakten kastades nar du svarade pa vingfragan)
+            self._kasta([m for m in self._ko if m.prio != 1 and not getattr(m, "ptt_kvar", False)])
             if self._pratar >= 2:
                 self._avbryt.set()
 

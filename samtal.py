@@ -13,7 +13,7 @@ import time
 from dack import BALANS, BEHOVER_FAS, FAS, balans_typ, fas_typ
 from rapporter import BANA_EN
 
-VERSION = "2026-11-29 ar"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-03 as"   # visas vid start, sa att man ser om filen ar bytt
 
 SVARS_PAUS = (0.5, 1.0)   # sek naturlig paus fore svaret (version am: forut 1.2-2.2, radio check tog 2,7 s)
 
@@ -147,12 +147,20 @@ FRASER = [
     # version ao
     "need more speed on the straights", "need more top speed", "need to get faster",
     "how can i go faster",
+    # version as (loggarna 2026-12-03): andras straff och "what should I change"
+    "does he get a penalty", "will he get a penalty", "did he get a penalty",
+    "is he getting a penalty", "is he under investigation", "has he got a penalty",
+    "what should i change", "what do you suggest", "what would you change",
+    "what should we change",
     # version ak (loggen 2026-11-14 11:44: 'is again', 'is the car behind going on me')
     "is he gaining", "is he gaining on me", "is the car behind gaining",
     "is the car behind gaining on me", "is he catching me", "is he closing",
     "is he closing in", "am i pulling away", "is the gap coming down",
     "am i catching him", "are we catching him", "am i gaining", "am i gaining on him",
     "are we gaining", "is the gap growing",
+] + [f"does {namn} get a penalty" for namn in (
+    "norris", "leclerc", "hamilton", "russell", "antonelli", "alonso", "stroll", "sainz",
+    "lawson", "lindblad", "hulkenberg", "bearman", "perez")
 ] + [f"{fraga} {namn}" for namn in (
     # bara namn som finns i Vosk-modellens ordlista (piastri, verstappen, albon, gasly,
     # ocon, hadjar, colapinto, bortoleto och bottas saknas dar och kan inte horas)
@@ -170,6 +178,18 @@ MONSTER = [
                 r" me\b|\b(ran|run|rain|crashed|drove) into me\b|took me out"),
     # Version ap: kodordet for ett meddelande som lat konstigt (markeras i loggen)
     ("markera", r"\bflag (that|this|it)\b|^flag$|^flagged$"),
+    # Version as: straff for nagon annan (loggen 2026-12-03 18:48:30: "does where snapping
+    # get a penalty" blev balans pa ordet "snapping"). Aldrig i, we, me, my, our.
+    ("straff_annan", r"\b(does|did|will|is|has|was) (?!(i|we|me|my|our)\b)\w+( \w+)? "
+                     r"(get|gets|getting|got|gonna get|going to get|have|had|be)\b"
+                     r".*\b(penalt\w*|warning|investigat\w*|stewards?)"
+                     r"|^(?!.*\b(i|me|my|we|us|our)\b)(.*\b(he|him|his|they|them)\b"
+                     r".*\b(penalt\w*|investigat\w*)|.*\b(penalt\w*|investigat\w*)\b.*"
+                     r"\b(for|on) (him|them)\b)"),
+    # Version as: "what should I change?" (loggen 2026-12-03 19:07:01)
+    ("setup_fraga", r"what (should|do|can|shall|would) (i|we|you) change"
+                    r"|what (would|do) you (suggest|recommend)|what changes? (should|do)"
+                    r"|any setup (advice|changes?|suggestions?)"),
     ("lage_push", r"push mode|push now|let'?s push|attack mode"),
     ("lage_spara", r"save (the )?tires|t[iy]re sav|manage the tires|look after the tires"),
     ("lage_normal", r"normal mode|back to normal"),
@@ -320,7 +340,12 @@ ANGRA = re.compile(r"\b(didn'?t|did not|never) say that\b|\bnot what i (said|mea
 # ar ett nej (loggen 18:28:32 "i'm no box", 18:58:59 "well I don't want to retire")
 NEKANDE = re.compile(r"\bno\b(?! (idea|problem))|\b(don'?t|not|never)\b"
                      r"(?! (really )?(know|sure|understand|get it|bad))")
-BADA_IN_UT = re.compile(r"^(go|boat|bot|both of them|bowl)$")
+# Version as: "entry and exit", "all corner" (hors "our corner") och "whole corner" ar ocksa
+# "both" pa fragan om ingang/utgang (loggen 2026-12-03 18:46:15 och 18:48:58)
+BADA_IN_UT = re.compile(r"^(go|boat|bot|both of them|bowl)$"
+                        r"|\b(all|our|whole|hole|old) (the )?corners?\b"
+                        r"|\b(entry|in|braking) (and|end|an|n|&) (on )?(the )?(exit|out)\b"
+                        r"|\ball the way (through|round|around)\b")
 NEKANDE_FRAGOR = {"fraga_vinge", "fraga_retire", "fraga_box_bekrafta", "fraga_box"}
 PROBLEMORD = re.compile(r"\b(grip|coming out|getting out|limits?|losing|lost|sliding|slide"
                         r"|can'?t|cannot|struggl\w*|rear|front|snap\w*|spin\w*|lock\w*)\b")
@@ -383,7 +408,8 @@ AMNE_EN = {"skada": "damage", "dack": "the tyres", "fram": "the gap ahead",
            "spunnit": "the spin", "dack_kvar": "tyre life", "vilket_varv": "the lap count",
            "klara_slut": "making it to the end", "stopp_antal": "stops",
            "overtake_fraga": "overtake", "rival_dack": "his tyres",
-           "trend_bak": "the car behind", "trend_fram": "the gap ahead"}
+           "trend_bak": "the car behind", "trend_fram": "the gap ahead",
+           "straff_annan": "his penalty", "setup_fraga": "the setup"}
 # "I don't know" pa en fraga (version ai). Vosk hor ibland "i don't now" / "i don't no".
 VET_INTE = dict(SVAR_MONSTER)["vet_inte"]
 
@@ -461,7 +487,7 @@ INTE_GISSA = KOMMANDON | {"retire", "upprepa", "forstar_inte"}   # version ak: "
 GISSNINGSBARA = {normal(f) for f in FRASER if tolka(f)[0] and tolka(f)[0] not in INTE_GISSA}
 # Fragor som bara finns i race. De foreslas inte i traning, kval eller time trial.
 BARA_RACE = {"stopp_antal", "ikapp", "overtake_fraga", "virtuell", "stallorder", "retire",
-             "trend_bak", "trend_fram"}
+             "trend_bak", "trend_fram", "straff_annan"}
 
 
 class Samtal:
@@ -1063,9 +1089,10 @@ class Samtal:
         if fram and not bak:
             return self._balans_typ("under", fas_typ(t))
         allman = lambda: self.b.mall("svar_grepp_allman")
+        fas = fas_typ(t)          # version as: "no grip coming out of corner" = utgang
         return self.foljdfraga("fraga_fram_bak", {
-            "under": lambda: self._balans_typ("under", None),
-            "over": lambda: self._balans_typ("over", None),
+            "under": lambda: self._balans_typ("under", fas),
+            "over": lambda: self._balans_typ("over", fas),
             "vet_inte": allman, "bada": allman})
 
     def _balans(self, traff):
@@ -1155,6 +1182,34 @@ class Samtal:
 
     def _straff(self, _):
         return self.r.straff()
+
+    def _straff_annan(self, traff):
+        """Version as: "Does Verstappen get a penalty?" (loggen 2026-12-03 18:48:30)."""
+        tav = getattr(self.radioplan, "tavling", None) if self.radioplan else None
+        if not tav:
+            return None
+        text = traff.string if traff else ""
+        w = ord_i(text)
+        bil = next((i for i, namn in enumerate(self.t.namn)
+                    if namn and i != self.t.spelare and namn.lower() in w), None)
+        return tav.svar_andras_straff(bil)
+
+    def _setup_fraga(self, _):
+        """Version as: "What should I change?" Senaste setupradet (med siffror nar du star
+        i garaget), annars fragar han vad bilen gor (loggen 2026-12-03 19:07:01)."""
+        d = self.dack
+        if not d:
+            return None
+        if d.garage_rad and not d.kor_nu():
+            return d.ta_garage_rad()
+        rad = d.senaste_rad(siffror=not d.kor_nu())
+        if rad:
+            return rad
+        allman = lambda: self.b.mall("svar_grepp_allman")
+        return self.foljdfraga("fraga_setup_vad", {
+            "under": lambda: self._balans_typ("under", None),
+            "over": lambda: self._balans_typ("over", None),
+            "vet_inte": allman, "bada": allman})
 
     def _protest(self, _):
         return self.b.mall("svar_protest")
@@ -1448,6 +1503,8 @@ class Samtal:
             return bool(not pagar and self.radioplan and self.radioplan.berattelse.senaste_text)
         if avsikt == "malvarv":
             return t.ar_tidskorning()
+        if avsikt in BILAR_RUNT | {"forare_fraga"} and t.ar_tidskorning():
+            return False                          # version as: "where's Perez?" i time trial
         if avsikt in BARA_RACE:
             return t.ar_race()
         return True

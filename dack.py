@@ -10,7 +10,7 @@ from rapporter import tiondelar
 
 from telemetri import HJUL_EN, TORRA
 
-VERSION = "2026-11-29 ar"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-03 as"   # visas vid start, sa att man ser om filen ar bytt
 
 LIVSLANG = 75        # % slitage da dacken raknas som slut (samma som "klara till malet")
 VARM = 110           # C stomme (m_tyresInnerTemperature): over = for varmt (slicks)
@@ -159,6 +159,7 @@ class Dack:
         self.blasor_steg = [0, 0, 0, 0]
         self.skada_forra = None
         self.senaste_andringar = []   # andringsraderna i senaste setupradet ("one at a time")
+        self.senaste_rad_info = None  # version as: (tid, med siffror, utan siffror)
         self._steg = {}               # (typ, fas) -> (index, falt, ny): en andring i taget
         self.garage_rad = None        # (tid, text med siffror): sags nar du kor in i garaget
         self.broms_varm_sedan = None
@@ -372,6 +373,7 @@ class Dack:
         if nasta:
             delar.insert(1, b.mall("setup_nasta_steg"))
         self.senaste_andringar = [siffror or utan]
+        self.senaste_rad_info = (time.time(), siffror, utan)    # version as
         return delar
 
     # ---------- Version an: vad som provats per bana ----------
@@ -429,6 +431,20 @@ class Dack:
             # anti-roll bar 11 to 9", andrad 11:43:09)
             return self.b.mall("setup_redan_gjord")
         return g[1]
+
+    def senaste_rad(self, siffror=True, max_alder=900):
+        """Version as: senaste setupradet ("what should I change?"). Med siffror i garaget,
+        utan medan du kor. None om inget rad getts nyligen."""
+        info = getattr(self, "senaste_rad_info", None)
+        if not info or time.time() - info[0] >= max_alder:
+            return None
+        _, med, utan = info
+        if siffror and med:
+            return f"{self.b.mall('setup_garage_inledning')} {med}"
+        if utan:
+            return " ".join(x for x in (utan, self.b.mall("setup_siffror_garaget") if med
+                                        else None) if x)
+        return med
 
     def forsta_andring(self):
         """Forsta andringen i senaste setupradet (du vill bara andra en sak i taget)."""

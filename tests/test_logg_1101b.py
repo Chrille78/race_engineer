@@ -49,7 +49,13 @@ class StruketVarv(Hjalp):
         self.s.kor(1, varv=6, sista_ms=90500, sessionstyp=TT)
         spelets_varv(self.s, {5: (90500, False)})
         texter = self.hort_alla(6)
-        self.assertTrue([t for t in texter if "track limits" in t.lower()], texter)
+        # Version as (avsiktligt nytt): brott 30 ar vaggen, inte track limits
+        # (loggen 2026-12-03 20:27:23). Varvet namns fortfarande som struket.
+        self.assertTrue(fran(texter, "svar_tempo_ogiltig_kort") or fran(texter, "svar_tempo_ogiltig")
+                        or [t for t in texter if "deleted" in t.lower() or "gone" in t.lower()], texter)
+        self.assertTrue([t for t in texter
+                         if any(m in t for m in BANK.mallar["varv_struket_vagg"])], texter)
+        self.assertFalse([t for t in texter if "track limits" in t.lower()], texter)
 
     def hort_alla(self, sek):
         fore = len(self.s.radio.spelat)

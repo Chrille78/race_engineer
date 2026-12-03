@@ -10,13 +10,19 @@ except ImportError:      # valfritt: pip install psutil for RAM-matning
     _proc = None
 
 
+VERSION = "2026-12-03 as"   # visas vid start, sa att man ser om filen ar bytt
+PAUS_INTERVALL = 600       # version as: sek mellan raderna i paus/meny/garage (loggen
+                           # 2026-12-03: 70 rader under en 70 minuter lang paus)
+
+
 class Resurs:
     def __init__(self, intervall):
         self.intervall = intervall
         self._t0, self._cpu0, self.paket = time.time(), time.process_time(), 0
 
-    def tick(self, nu, radio):
-        if not self.intervall or nu - self._t0 < self.intervall:
+    def tick(self, nu, radio, aktiv=True):
+        intervall = self.intervall if aktiv else max(self.intervall or 0, PAUS_INTERVALL)
+        if not self.intervall or nu - self._t0 < intervall:
             return
         dt = nu - self._t0
         cpu = (time.process_time() - self._cpu0) / dt * 100
