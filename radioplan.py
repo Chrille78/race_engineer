@@ -21,10 +21,11 @@ from setupjamfor import SetupJamfor
 from stallorder import Stallorder
 from strategi import Strategi
 from taktik import Taktik
+from traning import Traning
 from tavling import Tavling
 from telemetri import DACK_EN, VADER_EN
 
-VERSION = "2026-12-03 as"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-05 at"   # visas vid start, sa att man ser om filen ar bytt
 
 AMNE_PAUS = 120     # sekunder innan samma amne ar lika intressant igen
 TAPP_GRANS = 3      # sa manga placeringar inom TAPP_FONSTER = "stort tapp" (t.ex. spinn)
@@ -91,6 +92,8 @@ BILFRAGA_VANTA = 30 # sek efter krock/skada innan "how's the car" (du maste hinn
 BILFRAGA_MAX = 150  # sek: sedan ar fragan inaktuell
 STOR_KONTAKT = 8    # sek: placeringstapp sa nara en stor kontakt sags i lagesrapporten
 DRAMATISK = r"broken|been hurt|still drivable|didn't look good|lost some downforce"
+KONTAKT_ORD = r"\bknock\b|\bcontact\b|\bhit\b"   # version at: bara nar kontakten var nyss
+KONTAKT_NYSS = 10.0  # sek: sa lange efter en kontakt far skadan kallas "that knock"
 VARV_MISSTANKT = 0.5   # varv som klarats pa mindre an halva varvtiden (sessionstid) = fel data
 INCIDENT_LUGN = 6   # sek utan ny incident innan laget efter spinn/krock sags
 INCIDENT_FORE = 30  # sek fore en incident som placeringen raknas fran (version ai)
@@ -122,6 +125,8 @@ class Radioplan:
         self.berattelse = Berattelse(self)
         self.setupjamfor = SetupJamfor(self)   # traning/time trial: run mot run
         self.fokus = Fokus(self)        # version al: tilt i time trial, avgorande lagen
+        self.traning = Traning(self)    # version at: traningsprogram och utveckling per bana
+        samtal.traning = self.traning
         # Version an: radiotiming. Vanlig info vantar under hard inbromsning och i kurvor.
         self.radio.upptagen_fn = self._forare_upptagen
         self.korlage = "normal"         # "push" / "spara" (via rosten)
@@ -188,6 +193,7 @@ class Radioplan:
         self.coach.nollstall()
         self.taktik.nollstall()
         self.berattelse.nollstall()
+        self.traning.nollstall()
         self.korlage = "normal"
         self.tyst_antal = 0
         self._minne_sagt = set()    # minnesrader som sagts i passet
@@ -216,8 +222,9 @@ class Radioplan:
         self.strategi.nollstall()
         self._ny_tystnad()
 
-    def flashback(self):
-        """Allt som bygger pa den senaste minuten kan vara fel efter en flashback."""
+    def flashback(self, till=None):
+        """Allt som bygger pa den senaste minuten kan vara fel efter en flashback.
+        till: sessionstiden flashbacken gick tillbaka till (spelets FLBK)."""
         self.pos_hist, self.tapp = [], None
         self._pos_logg = []         # (tid, stabil placering): placeringen fore en incident
         self._incident_tapp_tid = self._tapp_sagd_tid = -1e9
@@ -246,7 +253,9 @@ class Radioplan:
         self._pos_logg = []
         self.pos_hist, self.tapp = [], None    # version ao: tappraknaren borjar ocksa om
         self.fokus.flashback()
-        self.berattelse.flashback(self.t.sessionstid)   # version aq
+        # Version at: tiden flashbacken gick TILL, inte tiden nu (loggen 2026-12-05 19:22:27:
+        # "cost us 3 places" fast tappet var bortspolat)
+        self.berattelse.flashback(self.t.sessionstid if till is None else till)
 
     def _nyss_incident(self):
         t = self.t
@@ -434,6 +443,8 @@ class Radioplan:
         if (sit == "position_lost"
                 and nu - getattr(self.tavling, "stor_kontakt_tid", -1e9) < STOR_KONTAKT):
             return                          # lagesrapporten efter krocken tar det
+        if sit == "position_lost" and self._incident is not None:
+            return                          # version at: lagesrapporten efter spinnen tar det
         utan = None
         if sit == "damage" and nu - self._fb_tid < FB_DATA_PAUS:
             # Version aq: direkt efter en flashback kan skadan vara gammal data (loggen
@@ -452,6 +463,10 @@ class Radioplan:
                 # Version aj: framvingen ar trasig och det finns varv kvar: ingen
                 # "manage it for now" (loggen 20:10:41), vingfragan kommer direkt efter
                 utan = f"{FORTSATT}|{FRAGAR_I_REPLIK}"
+            if nu - getattr(self.tavling, "senaste_kontakt_tid", -1e9) > KONTAKT_NYSS:
+                # Version at: ingen kontakt nyss, ingen "that knock" (loggen 2026-12-05
+                # 19:37:08: 49 s efter kontakten)
+                utan = f"{utan}|{KONTAKT_ORD}"
         text = self.b.replik(sit, utan=utan)
         if not text:
             return
@@ -694,6 +709,29 @@ class Radioplan:
                                              "dalig": dalig}, slitage=round(w),
                               vid_hord=lambda: setattr(self, "dack_fragad", True))
 
+    def _punktering_med_vinge(self, v):
+        """Version at: punkteringen kraver stopp. En vingfraga som vantar pa svar eller
+        ligger i kon slangs, och ordern sager att vingen byts ocksa (loggen 2026-12-05
+        19:15:15 "Do you want to box for a new front wing?" och 19:15:17 "Puncture ...")."""
+        s = self.samtal
+        skador = self.r._skador() or self.t.skador or {}
+        vinge = max(skador.get("front left wing", 0), skador.get("front right wing", 0))
+        fragad = (s.fraga and s.fraga.get("kod") == "fraga_vinge") or s.fraga_koad == "fraga_vinge"
+        if fragad:
+            if s.fraga_koad == "fraga_vinge":
+                self.radio.kasta_amne("fraga")
+                s.fraga_koad = None
+            if s.fraga and s.fraga.get("kod") == "fraga_vinge":
+                s.fraga = None
+        if not fragad and vinge < 30:
+            return False
+        text = " ".join(x for x in (self.b.mall("dack_punktering", hjul=v.get("hjul")),
+                                    self.b.mall("punktering_vinge_ocksa")) if x)
+        self.vinge_fragad = max(self.vinge_fragad, vinge)   # ingen ny vingfraga direkt efter
+        self.radio.sag(text, 1, amne="dack_skada")
+        self.senast_sit["dack_punktering"] = time.time()
+        return True
+
     def _vinge_fraga(self, efter_skada=False):
         """Tydlig framvingeskada: fraga om ny vinge (en gang per +15 % skada)."""
         s, b = self.samtal, self.b
@@ -757,6 +795,8 @@ class Radioplan:
         self.coach.varv_klart(v)
         self.taktik.varv_klart(v)
         self._minne_varv(v)
+        if self.t.ar_race():
+            self.traning.spara_varv(v, "race")    # version at: utveckling per bana
         st, forra_st = v.get("sessionstid"), self._varv_st
         self._varv_st = st
         misstankt = bool(st is not None and forra_st is not None and v["tid"] > 0
@@ -1084,7 +1124,8 @@ class Radioplan:
         larm = d.skada_larm()
         if larm:
             punktering = larm[0] == "dack_punktering"    # version aq: 100 % = punktering
-            self.mall(larm[0], prio=1 if punktering else 2, amne="dack_skada", **larm[1])
+            if not (punktering and self._punktering_med_vinge(larm[1])):
+                self.mall(larm[0], prio=1 if punktering else 2, amne="dack_skada", **larm[1])
         larm = d.blasor_larm()
         if larm:
             self.mall(larm[0], prio=3, amne="dack_blasor", **larm[1])
@@ -1128,7 +1169,8 @@ class Radioplan:
         if inne:
             # Version aj: setupradet med siffror nar du star i garaget (pa banan bara
             # riktningen, du ska inte behova hålla siffror i huvudet medan du kor)
-            text = " ".join(x for x in (sammanfattning, self.dack.ta_garage_rad()) if x)
+            text = " ".join(x for x in (self.traning.garage(), sammanfattning,
+                                        self.dack.ta_garage_rad()) if x)
             if text:
                 self.radio.sag(text, 3, amne="setup_garage", behall=True, livstid=20)
 
@@ -1212,6 +1254,11 @@ class Radioplan:
             # version al: ogiltiga i rad, jamnhet. Version as: "three in a row" sags efter
             # "lap deleted", i samma meddelande (loggen 2026-12-03 20:30:56 och 20:31:02)
             i_rad = self.fokus.tt_varv(self.h.varv[-1], sag=False)
+            # Version at: traningsprogrammet och utvecklingen per bana, efter varvtiden
+            for extra in (self.traning.varv(self.h.varv[-1]),
+                          self.traning.spara_varv(self.h.varv[-1], "tt")):
+                if extra:
+                    self.radio.sag(extra, 3, amne="traning", fordrojning=3, livstid=25)
         if nu - self._pb_tid < 5 or not self.h.varv or self.h.varv[-1]["nr"] != nr:
             if i_rad:
                 self.radio.sag(i_rad, 3, amne="tt_fokus")

@@ -10,7 +10,7 @@ import time
 
 from rapporter import tiondelar, varvtid
 
-VERSION = "2026-12-03 as"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-05 at"   # visas vid start, sa att man ser om filen ar bytt
 
 OGILTIGA_I_RAD = 3     # sa manga ogiltiga varv i rad -> "slapp till 90 %, ett rent varv"
 LUGN_VANTA = 4.0       # sek efter krasch/omstart innan han sager nagot
@@ -27,6 +27,12 @@ TL_ORDER_VARNINGAR = 2 # sa manga varningar for track limits
 PALL_GAP = 1.5         # sek till bilen framfor pa sista varvet, du ar fyra
 RED_MIST_FAKTOR = 1.5  # rattkorrigeringar over snittet x detta = "hog" i loggen
 RED_MIST_MIN_VARV = 3
+RED_MIST_MARGINAL = 6  # version at: och minst sa manga fler an vantat (inte bara faktorn)
+RED_MIST_FB_ANDEL = 0.4  # version at: andel av varvet efter en flashback som racker for att rakna
+RED_MIST_SEKTOR = 0.3  # version at: kontroll under varvet fran sa stor del av varvet
+RED_MIST_PAUS = 3      # version at: varv mellan red mist-raderna
+RED_MIST_MAX = 3       # version at: hogst sa manga per pass
+GAS_BROMS_MAX = 3      # version at: hogst sa manga gas+broms-rader per pass (en per kurva)
 GAS_BROMS_VARV = 1.5   # version ao: sek per varv med gas och broms samtidigt
 GAS_BROMS_STALLE = 0.5 # sek pa ett stalle
 VAXEL_TIDIG = 0.80     # uppvaxling under sa stor del av hogsta varvtalet = tidig
@@ -57,8 +63,13 @@ class Fokus:
         self._tl_order = False
         self._pall_sagd = False
         self._korstil_varv = 0        # version ap: matta varv i passet (det forsta ar halvt)
-        self.styr_hist = []           # rattkorrigeringar per varv (red mist, bara loggen)
-        self._fb_varv = False         # version am: flashback under varvet, varvet raknas inte
+        self.styr_hist = []           # rattkorrigeringar per varv (red mist)
+        self._fb_varv = False         # version am: flashback under varvet
+        self._fb_dist = None          # version at: varvdistansen efter flashbacken ("vanta")
+        self._fb_klocka = -1e9        # version at: nar flashbacken kom
+        self._rm_sagt = []            # version at: varv dar red mist sades
+        self._rm_kollat = None        # version at: (varv, sektor) som kontrollerats
+        self._gb_sagt = []            # version at: (varv, kurva) for gas+broms
         self._kanske = None           # avakning: blir det en krasch (farten sjunker)?
         self._forra_run_basta = None  # version an: basta rena varvet i forra runnen
         self._run_temp = {"fram": [], "bak": []}   # dacktemperatur under runnen
@@ -67,7 +78,9 @@ class Fokus:
     def flashback(self):
         self._vantar = None
         self._kanske = None
-        self._fb_varv = True          # version am: matningarna for varvet stryks
+        self._fb_varv = True          # version am: matningarna for varvet borjar om
+        self._fb_dist = "vanta"       # version at: distansen tas nar korningen ar igang igen
+        self._fb_klocka = time.time()
         nollstall = getattr(self.t, "nollstall_varvmatning", None)
         if nollstall:
             nollstall()
@@ -200,22 +213,37 @@ class Fokus:
         varv. Bara i loggen tills granserna ar provade (version al/am)."""
         n = self.t.ta_styr_vandningar()
         ks = self.t.ta_korstil() if hasattr(self.t, "ta_korstil") else None
+        t = self.t
         if self._fb_varv:
-            # Version am: varvet hade en flashback, matningarna ar inte ett helt varv
+            # Version am: varvet hade en flashback. Version at: delen efter flashbacken
+            # raknas om den ar minst RED_MIST_FB_ANDEL av varvet (loggen 2026-12-05: en
+            # flashback varje varv, red mist raknades aldrig)
             self._fb_varv = False
-            print(f"  [red mist] varv {v['nr']}: flashback under varvet, raknas inte")
-            return
-        if v.get("pit") or v.get("incident"):
+            fb = self._fb_dist if isinstance(self._fb_dist, (int, float)) else None
+            self._fb_dist = None
+            andel = ((t.banlangd - fb) / t.banlangd) if fb is not None and t.banlangd else None
+            if (n is None or andel is None or andel < RED_MIST_FB_ANDEL or v.get("pit")
+                    or t.incident_tid > self._fb_klocka):
+                print(f"  [red mist] varv {v['nr']}: flashback under varvet, raknas inte")
+                return
+            hel = round(n / min(andel, 1.0))
+            print(f"  [red mist] varv {v['nr']}: {n} rattkorrigeringar efter flashbacken "
+                  f"({andel:.0%} av varvet, som helt varv {hel})")
+            n = hel
+        elif v.get("pit") or v.get("incident"):
             return
         if n is not None:
-            snitt = statistics.mean(self.styr_hist) if self.styr_hist else None
-            hog = (snitt is not None and len(self.styr_hist) >= RED_MIST_MIN_VARV
-                   and n > RED_MIST_FAKTOR * snitt)
+            snitt = self._red_mist_bas()
+            hog = (snitt is not None and n > RED_MIST_FAKTOR * snitt
+                   and n - snitt >= RED_MIST_MARGINAL)
             if v["nr"] > 1:                    # forsta varvet (starten) ingar inte i snittet
                 self.styr_hist = (self.styr_hist + [n])[-20:]
+                self._red_mist_minne(n)
             print(f"  [red mist] varv {v['nr']}: {n} rattkorrigeringar"
                   + (f" (snitt {snitt:.0f})" if snitt is not None else "")
                   + (" HOGT" if hog else ""))
+            if hog and v["nr"] > 1:
+                self._red_mist_sag(v["nr"], "varvet")
         if ks:
             self._logga_korstil(v["nr"], ks)
             self._korstil_varv += 1
@@ -225,13 +253,12 @@ class Fokus:
         """Version ao: ingenjoren sager till nar en matning sticker ut tydligt (granserna
         fran dina loggar 2026-11-20), hogst en gang per pass och sak."""
         sagt = self.__dict__.setdefault("_korstil_sagt", set())
-        snitt = statistics.mean(self.styr_hist[:-1]) if len(self.styr_hist) > RED_MIST_MIN_VARV else None
         fynd = []
-        if n is not None and snitt and n > RED_MIST_FAKTOR * snitt:
-            fynd.append("korstil_red_mist")
+        # Version at: red mist sags fran varv_klart och under varvet (_red_mist_sag)
         if ks["overlapp"] > GAS_BROMS_VARV or any(s > GAS_BROMS_STALLE
                                                   for _, s in ks["overlapp_platser"]):
-            fynd.append("korstil_gas_broms")
+            if self._gas_broms_rad(ks, v):
+                return
         # Version ap: inte starten (varv 1) och inte forsta, halva varvet efter att
         # ingenjoren kom in (loggarna 2026-11-27: 2,8 s pa begransaren pa varv 1 och 2,5 s
         # pa varv 44). Och han sager vilket det ar: begransaren eller tidiga uppvaxlingar.
@@ -248,6 +275,84 @@ class Fokus:
                 print(f"  [korstil] {kod}")
                 self.p.mall(kod, prio=3, amne="korstil")
                 return
+
+    # ---------- Red mist och gas+broms (version at: ingenjoren sager till) ----------
+    def _lage(self):
+        return "tt" if self.t.ar_tidskorning() else "race"
+
+    def _red_mist_bas(self):
+        """Vanliga antalet rattkorrigeringar per varv: passets snitt nar det finns minst
+        RED_MIST_MIN_VARV varv, annars banans minne fran tidigare pass (version at, korta race)."""
+        if len(self.styr_hist) >= RED_MIST_MIN_VARV:
+            return statistics.mean(self.styr_hist)
+        minne = getattr(self.p, "minne", None)
+        bas = minne.red_mist(self.t.bana, self._lage()) if minne else None
+        if bas:
+            return bas
+        return statistics.mean(self.styr_hist) if len(self.styr_hist) >= 2 else None
+
+    def _red_mist_minne(self, n):
+        minne = getattr(self.p, "minne", None)
+        if minne:
+            minne.spara_red_mist(self.t.bana, self._lage(), n)
+
+    def _red_mist_sag(self, varv, var):
+        nu = time.time()
+        if len(self._rm_sagt) >= RED_MIST_MAX:
+            return False
+        if self._rm_sagt and varv - self._rm_sagt[-1] < RED_MIST_PAUS:
+            return False
+        if self.t.egen_incident(nu) or self.t.i_depan():
+            return False                      # efter en spinn styr alla mycket
+        print(f"  [red mist] sags ({var}, varv {varv})")
+        if self.p.mall("korstil_red_mist", prio=3, amne="korstil"):
+            self._rm_sagt.append(varv)
+            return True
+        return False
+
+    def _red_mist_under_varvet(self, jag):
+        """Version at: vid sektorgranserna, rattkorrigeringarna hittills mot det vanliga."""
+        t = self.t
+        sektor = getattr(t, "sektor", 0) or 0
+        if not t.banlangd or sektor == 0 or jag.varv <= 1 or self._fb_dist == "vanta":
+            return
+        if (jag.varv, sektor) == self._rm_kollat:
+            return
+        self._rm_kollat = (jag.varv, sektor)
+        start = self._fb_dist if (self._fb_varv and isinstance(self._fb_dist, (int, float))) else 0
+        andel = (jag.distans - start) / t.banlangd
+        bas = self._red_mist_bas()
+        if not bas or andel < RED_MIST_SEKTOR:
+            return
+        n, vantat = getattr(t, "styr_vandningar", 0) or 0, bas * andel
+        if n > RED_MIST_FAKTOR * vantat and n - vantat >= RED_MIST_MARGINAL:
+            print(f"  [red mist] varv {jag.varv} sektor {sektor + 1}: {n} korrigeringar "
+                  f"(vanligt {vantat:.0f})")
+            self._red_mist_sag(jag.varv, f"sektor {sektor + 1}")
+
+    def _gas_broms_rad(self, ks, v):
+        """Version at: gas och broms samtidigt med kurvans namn, hogst en gang per kurva
+        och GAS_BROMS_MAX per pass, minst RED_MIST_PAUS varv emellan."""
+        nr = (v or {}).get("nr", 0)
+        if len(self._gb_sagt) >= GAS_BROMS_MAX:
+            return False
+        if self._gb_sagt and nr - self._gb_sagt[-1][0] < RED_MIST_PAUS:
+            return False
+        t, kurvor = self.t, getattr(self.p.coach, "kurvor", None)
+        kurva = None
+        if ks["overlapp_platser"] and kurvor and t.banlangd:
+            d = max(ks["overlapp_platser"], key=lambda x: x[1])[0]
+            kurva = kurvor.etikett(t.bana, d, t.banlangd)
+        if kurva and any(k == kurva for _, k in self._gb_sagt):
+            return False                      # samma kurva igen: redan sagt
+        if not kurva and self._gb_sagt:
+            return False                      # utan kurva bara en gang
+        print(f"  [korstil] korstil_gas_broms ({kurva or 'ingen kurva'})")
+        ok = (self.p.mall("korstil_gas_broms_kurva", prio=3, amne="korstil", kurva=kurva)
+              if kurva else self.p.mall("korstil_gas_broms", prio=3, amne="korstil"))
+        if ok:
+            self._gb_sagt.append((nr, kurva))
+        return ok
 
     def _logga_korstil(self, nr, ks):
         t, kurvor = self.t, getattr(self.p.coach, "kurvor", None)
@@ -274,6 +379,9 @@ class Fokus:
         t, jag = self.t, self.t.jag()
         if not jag:
             return
+        if self._fb_dist == "vanta":
+            self._fb_dist = jag.distans       # version at: korningen ar igang efter flashbacken
+        self._red_mist_under_varvet(jag)
         if t.ar_tidskorning():
             if t.incident_tid and t.incident_tid - self._incident_sedd > INCIDENT_NY:
                 self._incident_sedd = t.incident_tid

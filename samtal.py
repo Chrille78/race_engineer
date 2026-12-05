@@ -13,7 +13,7 @@ import time
 from dack import BALANS, BEHOVER_FAS, FAS, balans_typ, fas_typ
 from rapporter import BANA_EN
 
-VERSION = "2026-12-03 as"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-05 at"   # visas vid start, sa att man ser om filen ar bytt
 
 SVARS_PAUS = (0.5, 1.0)   # sek naturlig paus fore svaret (version am: forut 1.2-2.2, radio check tog 2,7 s)
 
@@ -152,6 +152,10 @@ FRASER = [
     "is he getting a penalty", "is he under investigation", "has he got a penalty",
     "what should i change", "what do you suggest", "what would you change",
     "what should we change",
+    # version at: traningsprogram och utveckling
+    "give me a focus run", "focus run", "training run", "what should i work on",
+    "what should i focus on", "am i getting quicker", "am i getting faster", "am i improving",
+    "how am i progressing",
     # version ak (loggen 2026-11-14 11:44: 'is again', 'is the car behind going on me')
     "is he gaining", "is he gaining on me", "is the car behind gaining",
     "is the car behind gaining on me", "is he catching me", "is he closing",
@@ -204,6 +208,11 @@ MONSTER = [
                 r"|^(the |sorry )?(what|again|sorry|pardon|what was that)$"),
     ("stallorder", r"team orders?|let me (through|by|pass)|swap positions"),
     ("berattelse", r"debrief|how did the race go|race summary"),
+    # Version at: traningsprogram i time trial och utveckling per bana
+    ("traning", r"focus run|training (run|program\w*)|practice (run|program\w*)"
+                r"|what should (i|we) (work|focus) on|give me a (program\w*|drill|plan for)"),
+    ("utveckling", r"(am i|are we) (getting )?(quicker|faster|improving|better)"
+                   r"|my progress|how am i progressing|progress here"),
     ("virtuell", r"virtual position|where (will|would|are) (i|we) be after|after the stops"),
     ("ikapp", r"(can|will) (i|we) catch"),
     # Version ak: trenden. Bilen framfor: du (i, we) narmar dig. Annars bilen bakom.
@@ -463,6 +472,7 @@ def nyckelord(text):
             return kanon
     return None
 FRAGA_SEK = 30      # sa lange ingenjoren vantar pa ditt svar (raknat fran nar fragan hordes)
+EKO_SEK = 12        # version at: sa lange en ingenjorsreplik kan horas som eko i mikrofonen
 FRAGA_TYST = 6      # sek efter en hord fraga da bara kritiskt far borja (du ska hinna svara)
 
 
@@ -564,6 +574,11 @@ class Samtal:
         # Du har pratat: ingenjorens fragor som inte hörts an ar inaktuella (loggen 2026-11-07:
         # "Shall we change the front wing?" kom efter att du sagt retire).
         self.radio.kasta_amne("fraga")
+        if self._eko(text or fri or "", sakerhet if text else 0.0):
+            # Version at: du kor med hogtalare och mikrofonen horde ingenjoren sjalv (loggen
+            # 2026-12-05 19:19:30 'keep an eye' fyra sekunder efter "keep an eye on it")
+            print(f"  [du] '{text or fri}' ar ingenjorens egna ord (eko), inget svar")
+            return
         if not text:
             print(f"  [du] (inget kandes igen, {sek:.1f} s)")
             if fri and self.fraga and self._svar_pa_fraga(fri, False):
@@ -703,6 +718,26 @@ class Samtal:
             return
         svar = getattr(self, "_" + namn)(traff)
         self._svara(svar or self.b.mall("svar_ingen_data"))
+
+    def _eko(self, hort, sakerhet=0.0):
+        """Version at: True om det som hordes bara ar en bit av nagot ingenjoren sagt de
+        senaste EKO_SEK sekunderna (hogtalarna hors i mikrofonen). Galler inte svar pa hans
+        fraga, inte en kand fras som hordes sakert och inte enstaka ord."""
+        if self.fraga or self.fraga_koad:
+            return False
+        ord_ = re.sub(r"[^a-z' ]", " ", normal(hort)).split()
+        if len(ord_) < 2:
+            return False
+        if tolka(" ".join(ord_))[0] and sakerhet >= self.min_sakerhet:
+            return False
+        bit = " " + " ".join(ord_) + " "
+        nu = time.time()
+        for text, nar in list(getattr(self.radio, "_spelade", {}).items()):
+            if 0 <= nu - nar <= EKO_SEK:
+                hans = " " + " ".join(re.sub(r"[^a-z' ]", " ", normal(text)).split()) + " "
+                if bit in hans:
+                    return True
+        return False
 
     # ---------- Ingenjorens fragor ----------
     def vanta_svar(self, kod, svar, sek=FRAGA_SEK, text=None):
@@ -1546,6 +1581,14 @@ class Samtal:
         if not self.t.ar_race():
             return self.b.mall("svar_ej_race")
         return self._strategi(traff) or self.b.mall("svar_strategi_for_tidigt")
+
+    def _traning(self, _):
+        tr = getattr(self, "traning", None)
+        return tr.starta() if tr else None
+
+    def _utveckling(self, _):
+        tr = getattr(self, "traning", None)
+        return tr.svar() if tr else None
 
     def _berattelse(self, _):
         p = self.radioplan

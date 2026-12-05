@@ -1266,3 +1266,30 @@ Replikbanken: nya mallar svar_annan_straff, svar_annan_straff_utan_orsak, svar_a
 Ett aldre test har andrats avsiktligt: `test_logg_1101b.test_vaggkorning_raknas` vantade sig "track limits" for vaggen (brott 30). Nu vantar det sig vaggen (punkt 440).
 
 **Verifierat:** 792 tester (29 nya), grona med 24 slumpfron. De nya fraserna ar inte provade mot Vosk.
+
+
+# Version at: loggarna 2026-12-05 (race 18:57 med manga flashbacks, race i Spielberg 19:32) och listan
+
+Testerna finns i `tests/test_version_at.py`. Varje punkt ar kontrollerad mot tidigare andringar. Punkt 451 bygger vidare pa version aq (bortspolade kontakter), punkt 452 pa fixen fran 2026-11-07 (tryck under paus). Punkt 456 andrar ett val fran version am: ett varv med flashback raknas nu om resten av varvet ar minst 40 %.
+
+446. **Red mist sags pa riktigt:** jamfors med ditt vanliga antal rattkorrigeringar (passets snitt, eller banans minne fran tidigare pass i korta race). Minst 1,5 ganger och 6 fler an vanligt, vid sektorgranserna och vid mallinjen. Hogst 3 per pass, minst 3 varv emellan, aldrig direkt efter en avakning. Fyra nya varianter.
+447. **Gas och broms samtidigt med kurvans namn:** "You're on throttle and brake together into Turn 1." En gang per kurva, hogst 3 per pass.
+448. **Traningsprogram i time trial:** "give me a focus run" / "what should I work on". Ingenjoren valjer sektorn med mest kvar (dina senaste rena varv mot din basta sektor), ger malet och utvarderar efter 3 rena varv eller i garaget. Han erbjuder det en gang per pass efter 4 rena varv.
+449. **Utveckling per bana:** passets basta varv sparas per bana (race och time trial for sig). "Am I getting quicker?" jamfor med tre pass sedan. I time trial sager han sjalv en gang per pass nar ett nytt passbasta ar minst en tiondel snabbare an da.
+450. **Kurvnamnen hittades nastan aldrig:** kurvor.json ar i tiondels meter, men gransen raknades i meter (ca 15 m i stallet for 150). Nu Turn 1, 3, 4 och 10 i Spielberg dar loggen visade "337 m" (19:33). Galler aven "same corner again" och kurvjamforelsen.
+451. **Berattelsen glommer det som spolats bort:** den rensades efter tiden nu i stallet for tiden flashbacken gick till, sa inget rensades ("cost us 3 places", 19:22:27).
+452. **Inget svar om spelet pausas eller gor en flashback medan du haller knappen eller innan svaret** ("does" 19:11:43, "what's the debrief" 19:15:36). Ett tryck som borjar i menyn (debrief efter racet) besvaras som forut.
+453. **Upprepningskollen raknar aven meningar** som kommer igen i olika repliker (`[upprepning] mening 3x ...`). Skadeeffekterna har fatt 25 nya varianter ("That front wing is badly damaged." tre ganger).
+454. **Punkteringen tar over vingfragan:** en vingfraga som vantar pa svar eller ligger i kon slangs, och ordern sager att vingen byts ocksa (19:15:15/17).
+455. **Eko fran hogtalarna:** en bit av nagot ingenjoren sagt de senaste 12 s far inget svar ("keep an eye" 19:19:30, "the front" 19:06:16). Inte for svar pa hans fragor, inte for kanda fraser som hordes sakert.
+456. **Red mist efter flashback:** resten av varvet raknas om det ar minst 40 % av varvet, omraknat till ett helt varv. En ny avakning efter flashbacken gor att varvet inte raknas.
+457. **En replik om tappet efter en spinn:** "he's ahead now" sags inte medan lagesrapporten vantar (19:35:50 och 19:36:00).
+458. **"That knock" bara om kontakten var nyss** (inom 10 s). Annars en neutral skadereplik (19:37:08, 49 s efter kontakten).
+
+Replikbanken: nya mallar korstil_gas_broms_kurva, punktering_vinge_ocksa, traning_* (10) och utveckling_* (5), fler varianter for korstil_red_mist och skada_effekt_*. Fraslistan har fatt "focus run", "what should I work on", "am I getting quicker" med flera.
+
+Minnet per bana (`minne\bana_*.json`) far tva nya falt: `pass` (basta varvet per pass) och `styr` (rattkorrigeringar per varv), for race och time trial var for sig.
+
+Ett aldre test har andrats avsiktligt: `test_version_ad.test_tidigare_inbromsning` vantade sig "early in sector 2". Nu hittas kurvan, "at Lesmo 1" (punkt 450).
+
+**Verifierat:** 841 tester (49 nya), grona med 24 slumpfron. De nya fraserna ar inte provade mot Vosk.

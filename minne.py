@@ -9,7 +9,7 @@ import json
 import os
 import time
 
-VERSION = "2026-11-16 an"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-05 at"   # visas vid start, sa att man ser om filen ar bytt
 
 SVAG_TAPP = 0.15     # sek i snitt mot egen basta sektor: da raknas sektorn som svag i racet
 SVAG_ANTAL = 2       # sa manga race med samma svaga sektor innan han namner det
@@ -28,6 +28,7 @@ class Minne:
         self.sektor_antal = 0
         self.sparat_race = False
         self.basta_nagonsin_sagt = False
+        self._pass_nu = set()           # version at: (bana, lage) som har en rad for passet
 
     # ---------- Filer ----------
     def _fil(self, bana):
@@ -127,6 +128,49 @@ class Minne:
     def senaste_race(self, bana):
         d = self.hamta(bana)
         return (d or {}).get("race", {}).get("senaste")
+
+    # ---------- Utveckling per bana (version at) ----------
+    def spara_pass(self, bana, lage, tid):
+        """Passets basta varv (sek) for race eller tt. True om det blev nytt passbasta."""
+        d = self.hamta(bana)
+        if not d or not tid or tid <= 0:
+            return False
+        p = d.setdefault(lage, {}).setdefault("pass", [])
+        if (bana, lage) not in self._pass_nu or not p:
+            self._pass_nu.add((bana, lage))
+            p.append([time.strftime("%Y-%m-%d"), round(tid, 3)])
+            del p[:-12]
+        elif tid < p[-1][1] - 0.0005:
+            p[-1][1] = round(tid, 3)
+        else:
+            return False
+        self.spara(bana)
+        return True
+
+    def pass_jamfor(self, bana, lage):
+        """(det har passets basta eller senaste passets, [tidigare pass, aldst forst])."""
+        p = ((self.hamta(bana) or {}).get(lage) or {}).get("pass") or []
+        if not p:
+            return None, []
+        return p[-1][1], [x[1] for x in p[:-1]]
+
+    # ---------- Red mist (version at) ----------
+    def red_mist(self, bana, lage):
+        """Vanliga antalet rattkorrigeringar per varv har (medianen av de senaste), None."""
+        v = ((self.hamta(bana) or {}).get(lage) or {}).get("styr") or []
+        if len(v) < 3:
+            return None
+        v = sorted(v)
+        return v[len(v) // 2]
+
+    def spara_red_mist(self, bana, lage, n):
+        d = self.hamta(bana)
+        if not d or n is None:
+            return
+        v = d.setdefault(lage, {}).setdefault("styr", [])
+        v.append(int(n))
+        del v[:-30]
+        self.spara(bana)
 
     # ---------- Time trial ----------
     def tt_sektorer(self, bana, sektorer):

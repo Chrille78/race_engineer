@@ -13,6 +13,7 @@
 import argparse
 import os
 import queue
+import re
 import socket
 import sys
 import threading
@@ -33,19 +34,20 @@ from samtal import FRASER, GISSNINGSBARA, Samtal, forstar
 from telemetri import Telemetri
 
 MAPP = os.path.dirname(os.path.abspath(__file__))
-VERSION = "2026-12-03 as"
+VERSION = "2026-12-05 at"
 # Vilken version varje fil ska ha. Bara filer som andrats far ny version.
-FORVANTAT = {"telemetri": "2026-11-27 ap", "samtal": "2026-12-03 as", "radioplan": "2026-12-03 as",
+FORVANTAT = {"telemetri": "2026-11-27 ap", "samtal": "2026-12-05 at", "radioplan": "2026-12-05 at",
              "rapporter": "2026-11-27 ap", "radio": "2026-12-03 as", "radio_effekt": "2026-11-27 ap",
              "ptt": "2026-11-14 ak", "replikbank": "2026-11-15 am", "historik": "2026-11-01 x",
              "tavling": "2026-12-03 as", "dack": "2026-12-03 as", "rivaler": "2026-11-15 am",
-             "fokus": "2026-12-03 as",
+             "fokus": "2026-12-05 at",
              "energi": "2026-11-29 ar", "strategi": "2026-11-08 ah",
-             "stallorder": "2026-11-29 ar", "minne": "2026-11-16 an", "coach": "2026-11-15 am",
+             "stallorder": "2026-11-29 ar", "minne": "2026-12-05 at", "coach": "2026-11-15 am",
              "taktik": "2026-11-04 ad", "berattelse": "2026-12-03 as", "loggfil": "2026-11-15 am",
-             "kurvor": "2026-11-07 ag", "setupjamfor": "2026-11-12 aj",
-             "resurs": "2026-12-03 as"}
+             "kurvor": "2026-12-05 at", "setupjamfor": "2026-11-12 aj",
+             "resurs": "2026-12-03 as", "traning": "2026-12-05 at"}
 UPPREPNING_MINST = 3   # "Avslutat": repliker som sagts minst sa manga ganger listas
+MENING_MIN_ORD = 4     # version at: kortare meningar ("Box, box.") raknas inte for sig
 PAUS_EFTER = 3   # sek efter paus/flashback: ett tomt tryck far inget "say again"
 MODULER = list(FORVANTAT)
 
@@ -64,7 +66,21 @@ def upprepningar(radio, minst=UPPREPNING_MINST, max_rader=15):
     nar programmet avslutas, sa att upprepningar syns direkt i loggen."""
     raknare = getattr(radio, "sagda", None) or {}
     par = sorted(((n, t) for t, n in raknare.items() if n >= minst), key=lambda x: (-x[0], x[1]))
-    return [f"  [upprepning] {n}x '{t}'" for n, t in par[:max_rader]]
+    rader = [f"  [upprepning] {n}x '{t}'" for n, t in par[:max_rader]]
+    # Version at: aven samma mening i olika repliker (loggen 2026-12-05: "That front wing is
+    # badly damaged." tre ganger i tre olika skaderepliker)
+    hela = {t for _, t in par}
+    meningar = {}
+    for text, n in raknare.items():
+        if text in hela:
+            continue
+        for m in set(re.split(r"(?<=[.!?])\s+", text.strip())):
+            if len(m.split()) >= MENING_MIN_ORD:
+                meningar[m] = meningar.get(m, 0) + n
+    mpar = sorted(((n, m) for m, n in meningar.items() if n >= minst),
+                  key=lambda x: (-x[0], x[1]))
+    rader += [f"  [upprepning] mening {n}x '{m}'" for n, m in mpar[:max_rader]]
+    return rader
 
 
 def lag_prioritet():
@@ -184,7 +200,7 @@ class Motor:
         self.paus_tid = time.time()
         self.radio.tysta()                      # inget gammalt far sagas efter en flashback
         self.samtal.flashback(sessionstid)
-        self.plan.flashback()
+        self.plan.flashback(sessionstid)
         print(f"  Flashback till {sessionstid:.1f} s. Ko, fragor och nya beslut rensade.")
 
     def lyssna_av(self):
@@ -200,7 +216,21 @@ class Motor:
                 print("  [du] tryck under paus eller flashback, inget svar")
                 self.radio.tolkning_klar()
                 continue
+            if self._paus_under_trycket():
+                # Version at: paus eller flashback medan du holl knappen eller innan svaret
+                # (loggen 2026-12-05 19:11:43 'does' och 19:15:36 'what's the debrief')
+                print(f"  [du] '{rad[0]}': paus eller flashback under trycket, inget svar")
+                self.radio.tolkning_klar()
+                continue
             self._skydda("samtal", self.samtal.hantera, *rad)
+
+    def _paus_under_trycket(self):
+        """True om spelet pausades, startade igen eller gjorde en flashback efter att du
+        tryckte pa radioknappen. Ett tryck som borjar i menyn (t.ex. "debrief") galler."""
+        r = self.radio
+        start, slappt = getattr(r, "_ptt_start", 0.0), getattr(r, "ptt_slappt", -1e9)
+        return (0 < start < self.paus_tid and slappt >= start
+                and time.time() - slappt < 15)
 
     def tick(self, nu):
         self._skydda("radio", self.radio.kor_aterkopplingar)

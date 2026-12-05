@@ -528,3 +528,16 @@ Piper har ingen inbyggd känsla. Stämningen görs med tempo, tonhöjd (rösten 
 **Repliker mellan passen:** de senast använda sparas i `minne\senaste_repliker.json`, så samma rad inte kommer först varje pass.
 
 **Kurvor:** `hamta_kurvor.py` hämtar kurvnummer från MultiViewers öppna bandata utan F1-konto. Vid start står hur många banor som har kurvnummer.
+
+
+## Version at (2026-12-05): red mist, träning och utveckling
+
+**Körstil på radion.** Red mist jämförs med ditt vanliga antal rattkorrigeringar per varv: passets snitt, eller banans minne från tidigare pass när passet är kort. Ingenjören säger till vid sektorgränserna och vid mållinjen, högst tre gånger per pass. Efter en flashback räknas resten av varvet om det är minst 40 %. Gas och broms samtidigt nämns med kurvans namn, en gång per kurva.
+
+**Kurvnamn.** `kurvor.json` (MultiViewer) mäts i tiondels meter. Gränsen för närmaste kurva (`KURVA_NARA`, 150 m) räknas om till filens enhet.
+
+**Träningsprogram (`traning.py`).** I time trial: säg "give me a focus run" eller "what should I work on". Ingenjören väljer sektorn med mest kvar, ger målet (din bästa sektor) och utvärderar efter tre rena varv eller när du kör in i garaget.
+
+**Utveckling per bana.** Passets bästa varv sparas i minnet per bana, för race och time trial var för sig. "Am I getting quicker?" jämför med tre pass sedan. I time trial säger han det själv en gång per pass när ett nytt passbästa är tydligt snabbare.
+
+**Radion.** Eko från högtalarna (bitar av det ingenjören just sagt) får inget svar. Inget svar om spelet pausas eller gör en flashback under knapptrycket. Upprepningskollen vid "Avslutat" räknar även enskilda meningar.

@@ -12,7 +12,7 @@
 import json
 import os
 
-VERSION = "2026-11-07 ag"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-05 at"   # visas vid start, sa att man ser om filen ar bytt
 
 KURVA_NARA = 150    # meter: narmare an sa = den kurvan (beraknat)
 
@@ -63,11 +63,14 @@ class Kurvor:
         if not b or not banlangd or distans is None:
             return None
         langd = b.get("langd") or banlangd
-        d = distans * langd / banlangd                 # beraknat: spelets meter -> riktiga
+        d = distans * langd / banlangd                 # beraknat: spelets meter -> filens enhet
+        # Version at: kurvor.json ar i tiondels meter (MultiViewer), sa gransen skalas ocksa.
+        # Forut blev den ca 15 m och nastan inga kurvor hittades (loggen 2026-12-05 19:33).
+        nara = KURVA_NARA * langd / banlangd
         basta = None
         for dist, nr, bokstav in b.get("kurvor", []):
             avst = min(abs(dist - d), langd - abs(dist - d))
-            if avst <= KURVA_NARA and (basta is None or avst < basta[0]):
+            if avst <= nara and (basta is None or avst < basta[0]):
                 basta = (avst, f"{nr}{bokstav or ''}")
         if not basta:
             return None

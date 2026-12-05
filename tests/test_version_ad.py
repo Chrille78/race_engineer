@@ -108,7 +108,8 @@ class Coachning(Hjalp):
         ref = self.varv(1, broms_fran=2100)
         ny = self.varv(2, broms_fran=2060, tapp_ms=250)
         text = c.jamfor(ny, ref)
-        self.assertIn("early in sector 2", text)          # 2000-2200 m av 1700-3400 m
+        # Version at: kurvan hittas nu (forut sektorn, gransen var ca 15 m i kurvor.json)
+        self.assertIn("at Lesmo 1", text)
         self.assertIn("40 metres earlier", text)
 
     def test_lagre_minimifart(self):
