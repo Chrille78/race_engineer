@@ -10,7 +10,7 @@ import time
 
 from rapporter import tiondelar, varvtid
 
-VERSION = "2026-12-05 at"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-09 au"   # visas vid start, sa att man ser om filen ar bytt
 
 OGILTIGA_I_RAD = 3     # sa manga ogiltiga varv i rad -> "slapp till 90 %, ett rent varv"
 LUGN_VANTA = 4.0       # sek efter krasch/omstart innan han sager nagot
@@ -42,6 +42,14 @@ SAMMA_HANDELSE = 10    # sek: krasch + omstart inom sa lang tid = en handelse
 KRASCH_FART = 60       # version am: km/h. En avakning raknas som krasch bara om farten
 KRASCH_VANTA = 4.0     # sjunker under detta inom sa manga sek (spinn, stopp), annars inte
 PB_LANGT = 2.0         # sek: basta varvet i runnen langre an sa fran PB = ingen jamforelse
+# Version au: hjalplage i time trial (loggen 2026-12-09, Baku: sju krascher i slottet, "breathe"
+# sex ganger, skamt och berom, men aldrig var det gick fel)
+KAMP_FONSTER = 300     # sek
+KAMP_ANTAL = 3         # incidenter (krasch, omstart, struket varv) inom fonstret = hjalplage
+KAMP_SLUT = 600        # sek utan incident: hjalplaget slutar aven utan rent varv
+HJALP_PAUS = 45        # sek mellan hjalpraderna
+HJALP_EFTER_CHEF = 7   # sek: hjalpraden efter stallchefens order, inte samtidigt
+GANGER_EN = {2: "twice", 3: "three times", 4: "four times", 5: "five times"}
 
 
 class Fokus:
@@ -74,6 +82,12 @@ class Fokus:
         self._forra_run_basta = None  # version an: basta rena varvet i forra runnen
         self._run_temp = {"fram": [], "bak": []}   # dacktemperatur under runnen
         self._plan_sagd = False
+        self.kamp = []                # version au: (tid, zon) for incidenterna i time trial
+        self.kamp_sedan = None        # version au: nar hjalplaget borjade
+        self._zoner = {}              # zonnyckel -> antal incidenter i passet
+        self._tips_sagda = set()      # tipskoder (och "allman:zon") som sagts i passet
+        self._hjalp_sagt = -1e9
+        self._hjalp_vantar = None     # (nar, text)
 
     def flashback(self):
         self._vantar = None
@@ -97,6 +111,9 @@ class Fokus:
             self.ogiltiga += 1
         else:
             self.ogiltiga, self._ogiltig_sagd = 0, False
+        if not v["ogiltig"] and not v.get("incident") and self.kamp_sedan is not None:
+            print("  [fokus] hjalplaget slut: rent varv")
+            self.kamp_sedan = None
         if self.ogiltiga >= OGILTIGA_I_RAD and not self._ogiltig_sagd:
             self._ogiltig_sagd = True
             print(f"  [fokus] {self.ogiltiga} ogiltiga varv i rad")
@@ -134,20 +151,86 @@ class Fokus:
             return
         self._handelse(nu, "omstart")
 
-    def _handelse(self, nu, vad):
+    def _handelse(self, nu, vad, distans=None):
         if self.krascher and nu - self.krascher[-1] < SAMMA_HANDELSE:
             # Version ao: krasch och omstarten direkt efter ar en handelse (loggen 20:05)
             print(f"  [fokus] {vad} (samma handelse)")
             return
         self.krascher = [k for k in self.krascher if nu - k < KRASCH_FONSTER] + [nu]
+        if distans is None and self.t.jag():
+            distans = self.t.jag().distans
+        hjalp = self._kamp_incident(nu, distans, banan=False)
         if len(self.krascher) >= KRASCH_ANTAL and not self.p.chef_order_sagd:
             print(f"  [fokus] {len(self.krascher)} krascher/omstarter pa "
                   f"{KRASCH_FONSTER // 60} min: stallchefen")
             self._vantar = (nu + LUGN_VANTA, "chef")
             self.krascher = []
-        elif nu - self._lugn_sagt > LUGN_PAUS and not self._vantar:
-            self._vantar = (nu + LUGN_VANTA, "lugn")
+            if hjalp:
+                self._hjalp_vantar = (nu + LUGN_VANTA + HJALP_EFTER_CHEF, hjalp)
+        elif hjalp:
+            self._hjalp_vantar = (nu + LUGN_VANTA, hjalp)
+        elif (nu - self._lugn_sagt > LUGN_PAUS and not self._vantar
+              and self.kamp_sedan is None and not self._hjalp_vantar):
+            self._vantar = (nu + LUGN_VANTA, "lugn")   # version au: inte i hjalplaget
         print(f"  [fokus] {vad}")
+
+    # ---------- Version au: hjalplaget (time trial) ----------
+    def kampar(self):
+        """True nar det gar trogt i time trial: inga skamt, inget berom, ingen ny "breathe"."""
+        if self.kamp_sedan is None:
+            return False
+        senast = self.kamp[-1][0] if self.kamp else self.kamp_sedan
+        if time.time() - senast > KAMP_SLUT:
+            print("  [fokus] hjalplaget slut: ingen incident pa 10 min")
+            self.kamp_sedan = None
+            return False
+        return True
+
+    def struket(self, distans, brott):
+        """Ett struket varv i time trial (fran tavling). Track limits och vaggen raknas."""
+        if not self.t.ar_tidskorning():
+            return
+        nu = time.time()
+        hjalp = self._kamp_incident(nu, distans, banan=brott != 30)
+        if hjalp and not self._hjalp_vantar:
+            self._hjalp_vantar = (nu + LUGN_VANTA, hjalp)
+
+    def _kamp_incident(self, nu, distans, banan):
+        """Registrerar en incident. Returnerar hjalpradens text nar samma stalle kommit igen."""
+        if not self.t.ar_tidskorning():
+            return None
+        if self.kamp and nu - self.kamp[-1][0] < SAMMA_HANDELSE:
+            return None                       # krasch + struket varv + omstart = en handelse
+        from bantips import zon
+        coach = getattr(self.p, "coach", None)
+        z = zon(getattr(coach, "kurvor", None), self.t.bana, distans, self.t.banlangd, banan)
+        self.kamp = [k for k in self.kamp if nu - k[0] < KAMP_FONSTER] + [(nu, z)]
+        if len(self.kamp) >= KAMP_ANTAL and self.kamp_sedan is None:
+            self.kamp_sedan = nu
+            print(f"  [fokus] hjalplage: {len(self.kamp)} incidenter pa {KAMP_FONSTER // 60} min")
+        if not z:
+            return None
+        nyckel, namn, tips = z
+        n = self._zoner.get(nyckel, 0) + 1
+        self._zoner[nyckel] = n
+        print(f"  [fokus] incident vid {namn} ({n}:e gangen i passet)")
+        if n < 2 or nu - self._hjalp_sagt < HJALP_PAUS:
+            return None
+        rad = None
+        if tips and tips not in self._tips_sagda:
+            rad, sagd = self.b.mall(tips), tips
+        elif f"allman:{nyckel}" not in self._tips_sagda:
+            rad, sagd = self.b.mall("kamp_tips_allman"), f"allman:{nyckel}"
+        else:
+            rad, sagd = self.b.mall("kamp_marginal"), None
+        if not rad:
+            return None
+        if sagd:
+            self._tips_sagda.add(sagd)
+        self._hjalp_sagt = nu
+        ganger = GANGER_EN.get(n, f"{n} times")
+        forst = self.b.mall("kamp_samma_stalle", kurva=namn, ganger=ganger)
+        return " ".join(x for x in (forst, rad) if x)
 
     def garage(self, inne, nu=None):
         """In i garaget (time trial): kort sammanfattning av runnen, annars None."""
@@ -403,6 +486,10 @@ class Fokus:
                 # Version an: plan for passet (en gang)
                 self._plan_sagd = True
                 self.p.mall("tt_plan", prio=4, amne="tt_fokus")
+            if self._hjalp_vantar and nu >= self._hjalp_vantar[0] and not self._vantar:
+                _, text = self._hjalp_vantar
+                self._hjalp_vantar = None
+                self.p.radio.sag(text, 3, amne="tt_fokus", livstid=30)
             if self._vantar and nu >= self._vantar[0]:
                 _, vad = self._vantar
                 self._vantar = None
@@ -427,5 +514,8 @@ class Fokus:
                 self._pall_sagd = True
                 # Version ap: "Last lap" har redan sagts (loggen 20:18:02 och 20:18:16)
                 kod = "sista_varvet_pall_kort" if self.p.sista_sagt else "sista_varvet_pall"
+                if nu - getattr(self.p, "attack_tid", -1e9) < 20:
+                    # Version au: "empty the battery" sades nyss (loggen 2026-12-09 18:31:44/51)
+                    kod = "sista_varvet_pall_igen"
                 if self.p.mall(kod, prio=2, amne="sista_pall", namn=self.r.namn(f["idx"], "fram")):
                     self.p.attack_tid = time.time()

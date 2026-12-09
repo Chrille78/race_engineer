@@ -12,7 +12,7 @@
 
 import time
 
-VERSION = "2026-11-29 ar"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-09 au"   # visas vid start, sa att man ser om filen ar bytt
 
 LAGE_EN = {0: "none", 1: "medium", 2: "hotlap", 3: "boost"}   # m_ersDeployMode
 OVERTAKE_GAP = 1.2     # sek till bilen framfor: da ar "overtake available" vard att saga
@@ -41,6 +41,7 @@ class Energi:
 
     def nollstall(self):
         self.tillganglig_varv = None   # varvet da "overtake available" senast sades
+        self.pa_tid = -1e9             # version au: nar "overtake mode is enabled" sades
         self.forsvar_tid = 0.0
         self.bak_forra = (None, 0)     # (bil, m_overtakeActive) for bilen bakom
         self.linjen = []               # (varv, energi vid mallinjen) for rena varv
@@ -63,7 +64,8 @@ class Energi:
         if typ == "overtake_lage":
             if self.t.ar_race() and self.t.start_gjord():
                 if d:
-                    self.p.mall("overtake_pa", prio=3, amne="overtake")
+                    if self.p.mall("overtake_pa", prio=3, amne="overtake"):
+                        self.pa_tid = time.time()
                 else:
                     self.p.mall("overtake_av", prio=3, amne="overtake")
         elif typ == "overtake":
@@ -82,7 +84,11 @@ class Energi:
         fram = t.fram()
         if not fram or fram[1] > OVERTAKE_GAP or jag.varv == self.tillganglig_varv:
             return
-        if self.radio.sag(self.b.mall("overtake_tillganglig", namn=self.r.namn(fram[0], "fram")),
+        # Version au: "Overtake mode is enabled" sades nyss, sag inte "overtake" igen
+        # (loggen 2026-12-09 18:25:06/08)
+        kod = ("overtake_tillganglig_efter_pa" if time.time() - self.pa_tid < 20
+               else "overtake_tillganglig")
+        if self.radio.sag(self.b.mall(kod, namn=self.r.namn(fram[0], "fram")),
                           2, amne="overtake", livstid=4,
                           villkor=lambda: self.t.overtake == "available"):
             self.tillganglig_varv = jag.varv
@@ -150,6 +156,9 @@ class Energi:
             if t.varv_kvar() == 1:
                 # Version ap: sista varvet, aldrig "harvest" (loggen 21:09:34)
                 kod = "ers_attack_sista" if sida == "fram" else "ers_forsvar_sista"
+                if kod == "ers_attack_sista" and nu - getattr(self.p, "_tidy_tid", -1e9) < 30:
+                    # Version au: "nice and tidy" sades nyss (loggen 2026-12-09 18:31:41/44)
+                    kod = "ers_attack_sista_andrat"
             elif andel >= HOG_ANDEL:
                 kod = "ers_attack" if sida == "fram" else "ers_forsvar"
             elif andel <= LAG_ANDEL:
@@ -160,6 +169,8 @@ class Energi:
                 continue
             if self.p.mall(kod, prio=3, amne="ers", namn=self.r.namn(idx, sida)):
                 self.nara_sagt[sida] = nu
+                if kod.startswith("ers_attack_sista"):
+                    self.p.attack_tid = nu      # version au: pallrepliken vet om det
                 if kod.endswith("_lagt"):
                     self.lagt_sagt = nu
 

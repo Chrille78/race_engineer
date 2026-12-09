@@ -169,7 +169,8 @@ class System:
                                  fram_ms=L.get("andras_fram_ms", {}).get(
                                      i, L["bak_ms"] if pos == L["pos"] + 1 else 1000), straff_sek=L.get("andras_straff", {}).get(i, 0),
                                  pit=L.get("andras_pit", {}).get(i, 0),
-                                 stopp=L.get("andras_stopp", {}).get(i, 0))
+                                 stopp=L.get("andras_stopp", {}).get(i, 0),
+                                 resultat=L.get("andras_resultat", {}).get(i, 2))
         u = [P.lap(st, f, bilar, JAG, L["uid"]),
              P.tele(st, f, L["fart"], JAG, L["uid"], ytor=L.get("ytor", (0, 0, 0, 0)),
                     innertemp=L.get("innertemp", (95, 95, 95, 95)),

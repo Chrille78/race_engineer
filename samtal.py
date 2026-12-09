@@ -13,7 +13,7 @@ import time
 from dack import BALANS, BEHOVER_FAS, FAS, balans_typ, fas_typ
 from rapporter import BANA_EN
 
-VERSION = "2026-12-05 at"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-09 au"   # visas vid start, sa att man ser om filen ar bytt
 
 SVARS_PAUS = (0.5, 1.0)   # sek naturlig paus fore svaret (version am: forut 1.2-2.2, radio check tog 2,7 s)
 
@@ -38,6 +38,10 @@ FRASER = [
     "let's switch to plan a", "let's switch to plan b", "let's switch to plan c",
     "switch to plan a", "switch to plan b", "switch to plan c", "plan a", "plan b", "plan c",
     "box this lap", "box box", "box now", "i want to pit now", "i want to box",
+    "i have to pit", "i need to pit", "we have to pit", "we need to pit",      # version au
+    "i can't drive this car", "i can't drive this", "i can't drive it",      # version au
+    "you didn't warn me", "you didn't tell me", "why didn't you warn me",    # version au
+    "should i add more wing", "more wing", "less wing", "wing setting",        # version au
     "pit this lap", "box anyway", "pit anyway", "do it anyway",
     "cancel the box", "stay out", "no box",
     "leave me alone for a while", "leave me alone", "be quiet", "stop talking",
@@ -181,7 +185,22 @@ MONSTER = [
     ("protest", r"not my fault|didn'?t do anything|\bdid nothing\b|\b(he|they) (hit|punted)"
                 r" me\b|\b(ran|run|rain|crashed|drove) into me\b|took me out"),
     # Version ap: kodordet for ett meddelande som lat konstigt (markeras i loggen)
-    ("markera", r"\bflag (that|this|it)\b|^flag$|^flagged$"),
+    # Version au: bara ensamt, nagra smaord far finnas runt (loggen 2026-12-09 18:21:46:
+    # "I can't drive this" horde som "can flag this" mitt i "I have to pit")
+    ("markera", r"^((okay|ok|please|can you|could you) )*flag( (that|this|it)( one| message)?)?"
+                r"( please)?$|^flagged$"),
+    # Version au: klagomal pa en varning som inte kom (loggen 2026-12-09 17:55:29: "you didn't
+    # warn me about Hadjar" blev "he let me by" och stallorder)
+    ("ursakt_varning", r"(didn'?t|did not|never|you not) (warn|tell) me|no warning"
+                       r"|why didn'?t you (warn|tell|say)"),
+    # Version au: setupfraga om vingen, inte skada (loggen 2026-12-09 19:03:37: "should i ...
+    # the wing ... setting ... grip" -> "No damage on our side")
+    ("vinge_fraga", r"^(?!.*\b(damage|damaged|broken|hit|hurt)\b).*(\bwings?\b.*\b(grip|setting"
+                    r"|settings|setup|angle|downforce)\b|\b(more|less|add|increase|reduce|lower"
+                    r"|raise)\b.*\bwings?\b)"),
+    # Version au: bilen gar inte att kora. Race: fraga om box. Time trial: vad gor bilen?
+    ("kan_inte_kora", r"can'?t (drive|handle) (this|it|the car)|(car|it'?s|it is) undriv"
+                      r"|can'?t keep (it|the car) on the (road|track)"),
     # Version as: straff for nagon annan (loggen 2026-12-03 18:48:30: "does where snapping
     # get a penalty" blev balans pa ordet "snapping"). Aldrig i, we, me, my, our.
     ("straff_annan", r"\b(does|did|will|is|has|was) (?!(i|we|me|my|our)\b)\w+( \w+)? "
@@ -248,7 +267,8 @@ MONSTER = [
     ("box_fraga", r"(should|shall|do|must|did) (we|i) (box|pit|stop)|time to (box|pit)"
                   r"|box (or|are) retire"
                   r"|want me to (box|pit)"),
-    ("box", r"box|pit (this|now|next)|want to (pit|stop)|coming in"),
+    ("box", r"box|pit (this|now|next)|want to (pit|stop)|coming in"
+            r"|(have|need|got) to (pit|stop|come in)\b"),   # version au: "i have to pit"
     ("plan_byt", r"plan ([abc])\b"),
     ("strategi", r"strateg|what'?s the plan|what is the plan|which plan"),
     ("klara_slut", r"make it|to the end|to the finish|the flag|last until|will .* last"),
@@ -305,6 +325,10 @@ KOMMANDO_MAX_ORD = 10   # langre meningar ger aldrig kommandon (loggen 2026-11-0
 JA_FRASER = {"yes", "yeah", "yes please", "yep", "affirmative", "do it", "box", "box box",
              "box this lap", "let's do it", "yes box", "yeah box", "yes box box",
              "confirm", "yes retire", "confirm retire"}
+# Version au: "yes i want to box" var inget ja (loggen 2026-12-09 18:22:02, "You're breaking
+# up"). Hela meningen maste fortfarande vara ett box-ja, inga andra ord.
+JA_BOX = re.compile(r"((yes|yeah|yep|okay) )?((i )?(want|wanna|need)( to)? |let'?s |we )?"
+                    r"box( it| now| this lap| please)?( box)*")
 
 # Svar pa ingenjorens fragor. Kontrolleras i denna ordning.
 SVAR_MONSTER = [
@@ -358,6 +382,11 @@ BADA_IN_UT = re.compile(r"^(go|boat|bot|both of them|bowl)$"
 NEKANDE_FRAGOR = {"fraga_vinge", "fraga_retire", "fraga_box_bekrafta", "fraga_box"}
 PROBLEMORD = re.compile(r"\b(grip|coming out|getting out|limits?|losing|lost|sliding|slide"
                         r"|can'?t|cannot|struggl\w*|rear|front|snap\w*|spin\w*|lock\w*)\b")
+# Version au: negation fore bra-ordet ("the car doesn't feel good", loggen 2026-12-09
+# 19:11:02-19:11:14: tre ganger "Copy, good to hear")
+NEGERAT_BRA = re.compile(r"\b(don'?t|doesn'?t|isn'?t|is not|not|never|ain'?t|didn'?t|wasn'?t"
+                         r"|won'?t)(\s+\w+){0,2}\s+(good|fine|okay|ok|alright|all right|great"
+                         r"|decent|happy)\b")
 # Borjar meningen som en fraga ar det inte ett svar ("are the tires okay?").
 FRAGEORD = re.compile(r"^(what|what's|whats|how|how's|hows|when|where|who|who's|which|is|are"
                       r"|can|could|should|shall|will|would|does|any)\b|^do (we|i|you)\b")
@@ -495,6 +524,9 @@ KOMMANDO_FRASER = {normal(f) for f in FRASER if tolka(f)[0] in KOMMANDON}
 INTE_GISSA = KOMMANDON | {"retire", "upprepa", "forstar_inte"}   # version ak: "Say again, was that say again?"
 # Fraser som taligenkanningens andra forsok far foresla ("Did you mean ...?")
 GISSNINGSBARA = {normal(f) for f in FRASER if tolka(f)[0] and tolka(f)[0] not in INTE_GISSA}
+# Version au: foreslas inte i time trial ("Did you mean what's he on?", loggen 2026-12-09 18:55:41)
+INTE_I_TT = {"rival_dack", "box_fraga", "pit_nar", "strategi", "ledare", "position",
+             "klara_slut", "stopp_antal", "overtake_fraga", "stallorder", "straff_annan"}
 # Fragor som bara finns i race. De foreslas inte i traning, kval eller time trial.
 BARA_RACE = {"stopp_antal", "ikapp", "overtake_fraga", "virtuell", "stallorder", "retire",
              "trend_bak", "trend_fram", "straff_annan"}
@@ -684,8 +716,23 @@ class Samtal:
             print("  [du] retire finns bara i race")
             self._svara(self.b.mall("svar_okand"))
             return
+        if namn in ("box", "box_anyway", "box_avbryt") and self.t.ar_tidskorning():
+            # Version au: inga depastopp i time trial (loggen 2026-12-09 19:10:51: "are rear
+            # the can pit this car" -> box -> "Missed that, say again")
+            print("  [du] box finns inte i time trial")
+            if fri and self._fri_tolkning(fri, text):
+                return
+            self._felhorning(text, fri, sakerhet, "box i time trial")
+            self._svara(self.b.mall("svar_okand"))
+            return
         if namn in KOMMANDON and (not sakert_kommando
                                   or FYLLORD.sub("", normal(text)) not in KOMMANDO_FRASER):
+            if namn == "box" and self.box_varv is not None:
+                # Version au: stoppet ar redan bestamt, ingen fraga (loggen 2026-12-09
+                # 18:22:29: "yes want box" -> "Confirm, box this lap?")
+                print("  [du] box, och stoppet ar redan bestamt")
+                self._svara(self.b.mall("svar_box_redan"))
+                return
             if (namn == "box" and sakerhet >= self.min_sakerhet_kommando
                     and set(normal(text).split()) <= BOX_ORD):
                 # Version aj: 'me box', 'the damage to box' (loggen 20:11): fraga i stallet
@@ -897,6 +944,8 @@ class Samtal:
                 return True
         for kat, m in SVAR_MONSTER:
             if kat in f["svar"] and m.search(t):
+                if kat == "bra" and "dalig" in f["svar"] and NEGERAT_BRA.search(t):
+                    kat = "dalig"                     # version au: "doesn't feel good"
                 if (kat == "ja" and f["kod"] == "fraga_box_bekrafta" and sakert
                         and tolka(t)[0] in ("box", "box_anyway")
                         and FYLLORD.sub("", t) in KOMMANDO_FRASER):
@@ -905,10 +954,11 @@ class Samtal:
                     self._minns(f"svar pa {f['kod']}: ja")
                     self._svara(self._box(None, insisterar=tolka(t)[0] == "box_anyway"))
                     return True
-                if (kat == "ja" and sakert and f["kod"] == "fraga_vinge"
-                        and re.fullmatch(r"((yes|yeah|yep) )?box( box)*", t)):
+                if (sakert and f["kod"] == "fraga_vinge" and "ja" in f["svar"]
+                        and JA_BOX.fullmatch(t)):
                     # Version ar: "yeah box box box box box" (loggen 2026-11-29 11:08:06)
-                    return self._svar(f, kat, text)
+                    # Version au: aven "yes i want to box" (loggen 2026-12-09 18:22:02)
+                    return self._svar(f, "ja", text)
                 if kat == "ja" and (not sakert or t not in JA_FRASER):
                     orsak = "osaker" if not sakert else "inte en hel ja-fras"
                     print(f"  [du] '{text}' -> ja ({orsak}), ber om upprepning")
@@ -996,7 +1046,7 @@ class Samtal:
             return None        # version an: en fraga ar ingen asikt ("what is okay?" -> "good to hear")
         for kat, m in SVAR_MONSTER:
             if kat in ("bra", "dalig") and m.search(t):
-                if kat == "bra" and PROBLEMORD.search(t):
+                if kat == "bra" and (PROBLEMORD.search(t) or NEGERAT_BRA.search(t)):
                     return "dalig"
                 return kat
         return None
@@ -1206,8 +1256,9 @@ class Samtal:
     def _varv_kvar(self, _):
         return self.r.varv_kvar() or self.r.tid_kvar()
 
-    def _skada(self, _):
-        return self.r.skada()
+    def _skada(self, traff):
+        text = getattr(traff, "string", "") or ""
+        return self.r.skada_del(text)      # version au: en viss del om du fragar om en
 
     def _pit_nar(self, _):
         return self.r.pit_nar()
@@ -1242,6 +1293,28 @@ class Samtal:
             return rad
         allman = lambda: self.b.mall("svar_grepp_allman")
         return self.foljdfraga("fraga_setup_vad", {
+            "under": lambda: self._balans_typ("under", None),
+            "over": lambda: self._balans_typ("over", None),
+            "vet_inte": allman, "bada": allman})
+
+    def _vinge_fraga(self, _):
+        """Version au: mer eller mindre vinge. Avvagningen, en andring i taget."""
+        return self.b.mall("svar_vinge_fraga_race" if self.t.ar_race() else "svar_vinge_fraga")
+
+    def _ursakt_varning(self, _):
+        return self.b.mall("svar_ursakt_varning")
+
+    def _kan_inte_kora(self, _):
+        """Version au: "I can't drive this car". I race fragar han om stopp, i time trial
+        och traning vad bilen gor (loggen 2026-12-09 18:21:46 och 19:10:51)."""
+        if self.t.ar_race():
+            if self.box_varv is not None:
+                return self.b.mall("svar_box_redan")
+            return self.foljdfraga("fraga_kan_inte_kora_race", {
+                "ja": lambda: self._box(None, insisterar=True),
+                "nej": lambda: self.b.mall("svar_stanna_ute")})
+        allman = lambda: self.b.mall("svar_grepp_allman")
+        return self.foljdfraga("fraga_kan_inte_kora_tt", {
             "under": lambda: self._balans_typ("under", None),
             "over": lambda: self._balans_typ("over", None),
             "vet_inte": allman, "bada": allman})
@@ -1538,7 +1611,7 @@ class Samtal:
             return bool(not pagar and self.radioplan and self.radioplan.berattelse.senaste_text)
         if avsikt == "malvarv":
             return t.ar_tidskorning()
-        if avsikt in BILAR_RUNT | {"forare_fraga"} and t.ar_tidskorning():
+        if avsikt in BILAR_RUNT | {"forare_fraga"} | INTE_I_TT and t.ar_tidskorning():
             return False                          # version as: "where's Perez?" i time trial
         if avsikt in BARA_RACE:
             return t.ar_race()

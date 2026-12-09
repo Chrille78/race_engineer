@@ -258,7 +258,7 @@ class Handelser(SystemTest):
 
     def test_vingskada_utan_skadeanrop_fragar_anda(self):
         self.starta(delar={"front left wing": 40})  # skadan fanns redan (t.ex. efter flashback)
-        self.s.kor(10)
+        self.s.kor(25)      # version au: inte de forsta 20 s av en session (omstart med gammal skada)
         self.assertEqual(self.s.samtal.fraga["kod"], "fraga_vinge")
 
     def test_box_fraga_sista_varvet(self):

@@ -1293,3 +1293,36 @@ Minnet per bana (`minne\bana_*.json`) far tva nya falt: `pass` (basta varvet per
 Ett aldre test har andrats avsiktligt: `test_version_ad.test_tidigare_inbromsning` vantade sig "early in sector 2". Nu hittas kurvan, "at Lesmo 1" (punkt 450).
 
 **Verifierat:** 841 tester (49 nya), grona med 24 slumpfron. De nya fraserna ar inte provade mot Vosk.
+
+
+# Version au: loggarna 2026-12-09 (race i 58 varv 17:44, race i 5 varv 18:20, time trial i Baku 18:51) och listan
+
+Testerna finns i `tests/test_version_au.py`. Varje punkt ar kontrollerad mot tidigare andringar. Punkt 459 bygger vidare pa version an/ao, punkt 469 skarper kodordet fran version ap och punkt 463 och 475 bygger vidare pa version ar respektive ak. Ingen punkt vander pa en tidigare fix.
+
+459. **"Hulkenberg has pitted" sex ganger:** en bil som brutit stod i garaget med pit-status hela tiden och fick aran for varje riktig omkorning (17:47-17:50). Nu raknas bara en aktiv bil som just svanger in, och samma bil namns inte igen forran nasta stopp.
+460. **Upprepningskollen** visar aven samma replik med andra siffror (`[upprepning] med andra siffror 6x 'Hulkenberg has pitted, you're up to P#.'`).
+461. **"yes i want to box"** ar ett ja pa vingfragan (18:22:02, "You're breaking up").
+462. **Ingen "Confirm, box this lap?"** nar stoppet redan ar bestamt (18:22:29). Han svarar att ni boxar.
+463. **Ingen vingfraga direkt efter en omstart:** skada som fanns nar sessionen borjade ger ingen fraga de forsta 20 s (18:22:51).
+464. **Sista varvet:** kommer bilen framfor inom rackhall efter "nice and tidy" blir det "Change of plan ..." (18:31:41/44). Pallrepliken strax efter en attackrad sager inte "empty the battery" igen (18:31:51).
+465. **Dacksvaret:** racker dacken till mal sags det i ord, inte "21 laps left" med 5 kvar. Slitaget per varv sags inte nar prognosen sags, sa aldrig "by our numbers" tva ganger (17:51:53).
+466. **Fragan om en viss del** ("damage the wing") svarar om den delen. Annars som forut (17:57:01).
+467. **Overtake:** strax efter "Overtake mode is enabled" sager han inte "overtake" igen, bara att bilen framfor ar inom rackhall (18:25:06/08).
+468. **Radioknappen fran spelet ignoreras i paus och flashback mitt i racet** (fem tryck 18:29-18:31 som du inte gjort). Efter malgangen och med tangenten fungerar den som forut.
+469. **"flag that" bara ensamt** (nagra smaord far finnas runt). "I can't drive this" horde som "can flag this" mitt i "I have to pit" (18:21:46). "I have to pit" ar nu box. "I can't drive this car": i race fragar han om stopp, i time trial vad bilen gor.
+470. **Trafiken:** varje varvad bil en gang per varv och minst 10 s mellan anropen (forut 45 s for alla bilar, sa Hadjar kom aldrig efter Alonso, 17:55:11). En varvad bil narmare an 2 s far "right in front". Loggen visar vilka bilar som valdes bort (`[trafik] ...`). "You didn't warn me" far en ursakt i stallet for stallorder (17:55:29).
+471. **"Doesn't feel good" ar daligt,** inte "good to hear" (19:11:02-19:11:14). Galler aven svaret pa "how's the car".
+472. **Hjalplaget i time trial:** tre incidenter (krasch, omstart, struket varv) pa 5 min. Da inga skamt, inget berom och ingen ny "breathe"-replik. Samma kurva tva ganger ger "That's twice at the castle now." och ett tips for kurvan: Baku-urvalet (T2, T3, T7, slottet, kronet efter slottet, T16), annars ett allmant rad. Ett rent varv eller 10 min utan incident avslutar laget. Stallchefens order ar kvar som forut, hjalpraden kommer efter den.
+473. **Inga skamt direkt efter ett struket varv eller ett eget straff** ("we're just enjoying the show" samma sekund, 18:55:07).
+474. **"Should I add wing for grip"** ar en setupfraga, inte skada (19:03:37). Svaret ar avvagningen och sma steg.
+475. **Time trial:** inget depastopp ("can pit this car", 19:10:51) och inga racefragor som gissning ("Did you mean what's he on?", 18:55:41).
+
+Inte ett fel: "that hurt, 17 places" (18:21:34) stammer troligen. Du gick upp fran P8 i starten och hamnade sist av 22 efter kontakten. Markeringen dar var den falska "flag this" (punkt 469).
+
+Replikbanken: nya mallar ers_attack_sista_andrat, sista_varvet_pall_igen, svar_dack_racet_ut, svar_skada_del_ok, overtake_tillganglig_efter_pa, fraga_kan_inte_kora_race, fraga_kan_inte_kora_tt, trafik_nara, svar_ursakt_varning, kamp_samma_stalle, kamp_tips_allman, kamp_marginal, svar_vinge_fraga, svar_vinge_fraga_race och bantips_baku_* (6). Fraslistan har fatt "I have to pit", "I can't drive this car", "you didn't warn me", "more wing" med flera.
+
+Ny fil: `bantips.py` (tipsen per bana och kurva, forst Baku).
+
+Ett aldre test har andrats avsiktligt: `test_radioplan.test_vingskada_utan_skadeanrop_fragar_anda` kor nu 25 s i stallet for 10 s innan vingfragan vantas (punkt 463).
+
+**Verifierat:** 880 tester (39 nya), grona med 24 slumpfron. De nya fraserna ar inte provade mot Vosk.

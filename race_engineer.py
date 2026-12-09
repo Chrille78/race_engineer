@@ -34,18 +34,19 @@ from samtal import FRASER, GISSNINGSBARA, Samtal, forstar
 from telemetri import Telemetri
 
 MAPP = os.path.dirname(os.path.abspath(__file__))
-VERSION = "2026-12-05 at"
+VERSION = "2026-12-09 au"
 # Vilken version varje fil ska ha. Bara filer som andrats far ny version.
-FORVANTAT = {"telemetri": "2026-11-27 ap", "samtal": "2026-12-05 at", "radioplan": "2026-12-05 at",
-             "rapporter": "2026-11-27 ap", "radio": "2026-12-03 as", "radio_effekt": "2026-11-27 ap",
+FORVANTAT = {"telemetri": "2026-11-27 ap", "samtal": "2026-12-09 au", "radioplan": "2026-12-09 au",
+             "rapporter": "2026-12-09 au", "radio": "2026-12-03 as", "radio_effekt": "2026-11-27 ap",
              "ptt": "2026-11-14 ak", "replikbank": "2026-11-15 am", "historik": "2026-11-01 x",
-             "tavling": "2026-12-03 as", "dack": "2026-12-03 as", "rivaler": "2026-11-15 am",
-             "fokus": "2026-12-05 at",
-             "energi": "2026-11-29 ar", "strategi": "2026-11-08 ah",
+             "tavling": "2026-12-09 au", "dack": "2026-12-03 as", "rivaler": "2026-11-15 am",
+             "fokus": "2026-12-09 au",
+             "energi": "2026-12-09 au", "strategi": "2026-11-08 ah",
              "stallorder": "2026-11-29 ar", "minne": "2026-12-05 at", "coach": "2026-11-15 am",
-             "taktik": "2026-11-04 ad", "berattelse": "2026-12-03 as", "loggfil": "2026-11-15 am",
+             "taktik": "2026-12-09 au", "berattelse": "2026-12-03 as", "loggfil": "2026-11-15 am",
              "kurvor": "2026-12-05 at", "setupjamfor": "2026-11-12 aj",
-             "resurs": "2026-12-03 as", "traning": "2026-12-05 at"}
+             "resurs": "2026-12-03 as", "traning": "2026-12-05 at",
+             "bantips": "2026-12-09 au"}
 UPPREPNING_MINST = 3   # "Avslutat": repliker som sagts minst sa manga ganger listas
 MENING_MIN_ORD = 4     # version at: kortare meningar ("Box, box.") raknas inte for sig
 PAUS_EFTER = 3   # sek efter paus/flashback: ett tomt tryck far inget "say again"
@@ -80,6 +81,18 @@ def upprepningar(radio, minst=UPPREPNING_MINST, max_rader=15):
     mpar = sorted(((n, m) for m, n in meningar.items() if n >= minst),
                   key=lambda x: (-x[0], x[1]))
     rader += [f"  [upprepning] mening {n}x '{m}'" for n, m in mpar[:max_rader]]
+    # Version au: samma replik med andra siffror (loggen 2026-12-09: "Hulkenberg has pitted,
+    # you're up to P7" ... P2, sex ganger). Bara siffrorna far skilja, inte namnen.
+    grupper = {}
+    for text, n in raknare.items():
+        nyckel = re.sub(r"\d+(\.\d+)?", "#", text)
+        if nyckel != text and text not in hela:
+            g = grupper.setdefault(nyckel, [0, set()])
+            g[0] += n
+            g[1].add(text)
+    gpar = sorted(((g[0], k) for k, g in grupper.items() if g[0] >= minst and len(g[1]) > 1),
+                  key=lambda x: (-x[0], x[1]))
+    rader += [f"  [upprepning] med andra siffror {n}x '{k}'" for n, k in gpar[:max_rader]]
     return rader
 
 
@@ -97,6 +110,7 @@ class Motor:
     def __init__(self, tele, hist, rapp, radio, samtal, plan, ptt=None):
         self.t, self.hist, self.rapp, self.radio = tele, hist, rapp, radio
         self.samtal, self.plan, self.ptt = samtal, plan, ptt
+        self._knapp_ignorerad = False     # version au: utskriften en gang per paus
         self.inkommande = queue.SimpleQueue()   # (text, sakerhet, sek, okanda)
         self.aktiv = False
         self.paus_tid = -1e9             # senaste byte mellan paus och korning
@@ -129,6 +143,18 @@ class Motor:
     def _handelse(self, typ, d):
         if typ == "knappar":
             if self.ptt:
+                jag = self.t.jag()
+                if (d and not self.aktiv and self.t.ar_race() and jag is not None
+                        and jag.resultat == 2):
+                    # Version au: spelet skickar knappen i paus och flashback mitt i racet
+                    # utan att du trycker (loggen 2026-12-09 18:29-18:31, fem tryck). Efter
+                    # malgangen (debrief i menyn) och med tangenten fungerar det som forut.
+                    if not self._knapp_ignorerad:
+                        print("  [ptt] radioknappen fran spelet ignoreras i pausen")
+                        self._knapp_ignorerad = True
+                    d = 0
+                elif self.aktiv:
+                    self._knapp_ignorerad = False
                 self.ptt.udp_knappar(d)
         elif typ == "situation":
             if self.aktiv:

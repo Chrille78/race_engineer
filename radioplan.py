@@ -25,9 +25,10 @@ from traning import Traning
 from tavling import Tavling
 from telemetri import DACK_EN, VADER_EN
 
-VERSION = "2026-12-05 at"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-09 au"   # visas vid start, sa att man ser om filen ar bytt
 
 AMNE_PAUS = 120     # sekunder innan samma amne ar lika intressant igen
+VINGE_SESSION_VANTA = 20   # sek: ingen vingfraga for skada som fanns nar sessionen borjade
 TAPP_GRANS = 3      # sa manga placeringar inom TAPP_FONSTER = "stort tapp" (t.ex. spinn)
 TAPP_FONSTER = 25   # sekunder
 INLEDNING_ANDEL = 0.3    # hur ofta rutinradion borjar med "Okay." / "Right." ...
@@ -178,6 +179,7 @@ class Radioplan:
         self.sista_sagt = False
         self.sista_attack = False      # version ap: "go for it" pa sista varvet
         self.attack_tid = -1e9         # version ap: senaste "ga for det" (ingen stallorder strax efter)
+        self._tidy_tid = -1e9          # version au: nar "last lap, nice and tidy" sades
         self.vinge_fragad = 0       # skadeniva (%) nar vi senast fragade om ny vinge
         self.start_sagt = False     # genomgangen fore starten har hörts
         self._uppskjutna = []       # icke-kritiska handelser under starten/depan
@@ -212,6 +214,8 @@ class Radioplan:
         self._forsvar_sagt = {}     # bil -> tid (version al: forsvar med sektor/kurva)
         self._temp_paminn = {}      # version an: (kall/varm, axel) -> (antal, temp)
         self._depa_namngiven = set()   # version ao: bilar som redan namnts som "pitted"
+        self._depa_forra = {}       # version au: bil -> pit-status forra paketet
+        self._session_start = time.time()   # version au: vingfragan vantar efter sessionsbyte
         self._skada_stor = {}       # version ao: del -> tid da den sades "badly damaged"
         if hasattr(self, "fokus"):
             self.fokus.nollstall()
@@ -261,6 +265,9 @@ class Radioplan:
         t = self.t
         if t.incident_tid and time.time() - t.incident_tid < INCIDENT_BEROM:
             return True
+        egna = [x["tid"] for x in getattr(self.tavling, "straff", []) if x.get("sida") is None]
+        if egna and time.time() - max(egna) < INCIDENT_BEROM:
+            return True                       # version au: eget straff eller struket varv nyss
         varv = self.h.varv[-1] if self.h.varv else None
         jag = t.jag()
         return bool(varv and varv.get("incident") and jag and jag.varv - varv["nr"] <= 1) or \
@@ -533,8 +540,15 @@ class Radioplan:
         if not jag or not jag.pos:
             return
         for i, b in enumerate(self.t.bilar):
-            if b and b.pit and i != self.t.spelare:
+            if not b or i == self.t.spelare:
+                continue
+            # Version au: bara nar en aktiv bil just svanger in. En bil som brutit star i
+            # garaget med pit-status hela tiden och fick aran for varje omkorning
+            # (loggen 2026-12-09 17:47-17:50: "Hulkenberg has pitted" sex ganger).
+            if b.pit and not self._depa_forra.get(i, 0) and b.resultat == 2:
                 self._depa_sedd[i] = nu
+                self._depa_namngiven.discard(i)      # ett nytt stopp far namnas igen
+            self._depa_forra[i] = b.pit
         if jag.pos != self.ny_pos:
             self.ny_pos, self.ny_pos_tid = jag.pos, nu
             return
@@ -543,13 +557,14 @@ class Radioplan:
         forra, self.stabil_pos = self.stabil_pos, jag.pos
         self._pos_logg = [x for x in self._pos_logg if nu - x[0] < 120] + [(nu, jag.pos)]
         if forra is not None and jag.pos < forra and self.t.ar_race():
-            depa = [i for i, sedd in self._depa_sedd.items()
-                    if nu - sedd < 20 and self.t.bilar[i].pos > jag.pos]
-            if depa:
-                # Loggen 2026-11-07: "Well done, up one" nar Russell gick i depan
-                # Version an: bilen som just hamnat narmast bakom dig, inte den forsta
-                # som syntes i depan (loggen 18:23-18:26: "Norris has pitted" sex ganger)
-                nya = [i for i in depa if i not in self._depa_namngiven] or depa   # version ao
+            # Loggen 2026-11-07: "Well done, up one" nar Russell gick i depan
+            # Version an: bilen som just hamnat narmast bakom dig, inte den forsta
+            # som syntes i depan (loggen 18:23-18:26: "Norris has pitted" sex ganger)
+            # Version au: en bil som redan namnts far inte aran igen (ingen reserv)
+            nya = [i for i, sedd in self._depa_sedd.items()
+                   if nu - sedd < 20 and self.t.bilar[i].pos > jag.pos
+                   and i not in self._depa_namngiven]
+            if nya:
                 vem = min(nya, key=lambda i: (self.t.bilar[i].pos, -self._depa_sedd[i]))
                 self._depa_namngiven.add(vem)
                 self.ovtk_tid = 0.0
@@ -735,8 +750,14 @@ class Radioplan:
     def _vinge_fraga(self, efter_skada=False):
         """Tydlig framvingeskada: fraga om ny vinge (en gang per +15 % skada)."""
         s, b = self.samtal, self.b
-        if not efter_skada and time.time() - self.skada_tid < 15:
+        nu = time.time()
+        if not efter_skada and nu - self.skada_tid < 15:
             return False                    # skadeanropet staller sina egna fragor
+        if (not efter_skada and nu - self._session_start < VINGE_SESSION_VANTA
+                and self.skada_tid < self._session_start):
+            # Version au: skadan fanns redan nar sessionen borjade, ingen ny skada (loggen
+            # 2026-12-09 18:22:51: "Shall we change the front wing?" direkt efter omstarten)
+            return False
         skador = self.r._skador()
         if not skador:
             return False
@@ -878,7 +899,10 @@ class Radioplan:
                 self.sista_attack = True
                 self.attack_tid = time.time()
                 return True
-        return self.mall("sista_varvet", prio=2, amne="varv_kvar")
+        text = self.mall("sista_varvet", prio=2, amne="varv_kvar")
+        if text:
+            self._tidy_tid = time.time()
+        return text
 
     def flagga(self):
         """Ledaren har tagit flaggan: vi ar pa sista varvet (om vi inte redan gatt i mal)."""
@@ -1747,12 +1771,14 @@ class Radioplan:
             if ik:
                 p, nyckel, text = ik
                 k.append((p, 3, "ikapp", nyckel, lambda text=text: text))
-        k.append((20, 4, "uppmuntran", None, lambda: self.b.mall("uppmuntran")))
+        kamp = self.fokus.kampar()            # version au: hjalplaget, inga skamt eller berom
+        if not kamp:
+            k.append((20, 4, "uppmuntran", None, lambda: self.b.mall("uppmuntran")))
         s = self.samtal
         if time.time() - self.bil_fragad > 480 and not s.upptagen_av_fraga() \
                 and not self._ingen_bilfraga():
             k.append((32, 3, "fraga", None, None))
-        if random.random() < self.inst.SKAMT_ANDEL:
+        if not kamp and random.random() < self.inst.SKAMT_ANDEL:
             k.append((random.uniform(15, 28), 4, "skamt", None,
                       lambda: self.b.replik("idle_joke")))
         return k
@@ -1807,10 +1833,14 @@ class Radioplan:
             return
         text = f()
         if not text and amne != "uppmuntran":
+            if self.fokus.kampar():
+                return                        # version au: tystnad hellre an berom
             prio, amne, text = 4, "uppmuntran", self.b.mall("uppmuntran")
         if text and amne in ("uppmuntran", "skamt") and self._nyss_incident():
             # Version ao: inget "Clean so far" efter en spinn (loggen 22:24:21, 22:27:58)
-            if BEROM_ORD.search(text):
+            # Version au: inga skamt heller ("we're just enjoying the show" samma sekund som
+            # ett struket varv, loggen 2026-12-09 18:55:07)
+            if amne == "skamt" or BEROM_ORD.search(text):
                 return
         text = self._variera(text, prio)
         efter = None

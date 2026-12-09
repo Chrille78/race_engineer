@@ -9,10 +9,11 @@
 import math
 import time
 
-VERSION = "2026-11-04 ad"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-09 au"   # visas vid start, sa att man ser om filen ar bytt
 
 TRAFIK_FRAN, TRAFIK_TILL = 2.0, 6.0   # sek framfor dig pa banan
-TRAFIK_PAUS = 45          # sek mellan trafikanropen
+TRAFIK_NARA = 0.5         # version au: narmare an TRAFIK_FRAN (men inte bredvid) = "right in front"
+TRAFIK_PAUS = 10          # sek mellan trafikanropen (version au: 45 -> 10, varje bil en gang per varv)
 VIRTUELL_PAUS = 180       # sek mellan anropen om virtuell placering
 IKAPP_MIN_TAKT = 0.1      # sek per varv: minsta narmande som raknas
 IKAPP_PAUS = 240          # sek mellan prognoserna (om inget andrats)
@@ -54,25 +55,38 @@ class Taktik:
         if nu - self.trafik_sagt < TRAFIK_PAUS or not t.banlangd or t.fart < 80:
             return
         fart = t.fart / 3.6
-        bilar = []
+        bilar, bort = [], []
         for i, b in enumerate(t.bilar):
-            if i == t.spelare or b.resultat != 2 or b.pit or not b.pos or b.pos <= jag.pos:
+            if i == t.spelare or b.resultat != 2 or not b.pos or b.pos <= jag.pos:
                 continue
             framfor = (b.distans - jag.distans) % t.banlangd      # meter framfor pa banan
             if jag.total - b.total < t.banlangd * 0.5:
                 continue                         # inte ett varv efter: inte varvad
             sek = framfor / fart
-            if TRAFIK_FRAN <= sek <= TRAFIK_TILL and (i, jag.varv) not in self.trafik_bilar:
+            if sek > TRAFIK_TILL + 2:
+                continue
+            if b.pit:
+                bort.append(f"{self.r.namn(i, 'fram')} {sek:.1f} s i depan")
+            elif (i, jag.varv) in self.trafik_bilar:
+                bort.append(f"{self.r.namn(i, 'fram')} {sek:.1f} s redan sagd")
+            elif TRAFIK_NARA <= sek <= TRAFIK_TILL:
                 bilar.append((sek, i))
         if not bilar:
             return
         bilar.sort()
         namn = [self.r.namn(i, "fram") for _, i in bilar[:2]]
         sek = round(bilar[0][0])
-        if len(namn) == 1:
+        if bilar[0][0] < TRAFIK_FRAN:
+            # Version au: en varvad bil som redan ar nara och inte varnats (loggen 2026-12-09
+            # 17:55:29: "you didn't warn me about Hadjar")
+            bilar = bilar[:1]
+            text = self.b.mall("trafik_nara", namn=namn[0])
+        elif len(namn) == 1:
             text = self.b.mall("trafik_en", namn=namn[0], sek=sek)
         else:
             text = self.b.mall("trafik_tva", namn=namn[0], namn2=namn[1], sek=sek)
+        if bort:
+            print(f"  [trafik] valde {', '.join(namn[:len(bilar[:2])])}, inte: {'; '.join(bort)}")
         nycklar = {(i, jag.varv) for _, i in bilar[:2]}
 
         def efter(spelad):

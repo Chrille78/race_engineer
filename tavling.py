@@ -14,7 +14,7 @@
 
 import time
 
-VERSION = "2026-12-03 as"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-09 au"   # visas vid start, sa att man ser om filen ar bytt
 
 PAR_SEK = 2.0          # sa lange en straffhandelse vantar pa sin raknare i LapData
 KONTAKT_VANTA = 1.5    # sek innan en kontakt sags (skadeanropet hinner komma forst)
@@ -119,6 +119,10 @@ class Tavling:
                 self.eget_koll_typ = d["typ"]
             if d["typ"] in STRUKET and d["brott"] == VAGG:
                 self.vagg_tid = nu
+            if d["typ"] in STRUKET and t.ar_tidskorning():
+                fokus = getattr(self.p, "fokus", None)    # version au: hjalplaget
+                if fokus:
+                    fokus.struket(d.get("distans"), d["brott"])
             post = {"tid": nu, "d": d, "sida": None}
             if self._raknas_som_banan(d) and d["brott"] != VAGG:
                 # Version as: vaggen ar inte track limits och inte "samma kurva igen"

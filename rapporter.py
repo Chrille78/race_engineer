@@ -6,6 +6,7 @@
 # sags alltid som uppskattningar ("about", "at this rate", "by our numbers").
 
 import random
+import re
 import time
 
 from telemetri import DACK_EN, HJUL_EN, MAX_ALDER, TORRA, VADER_EN, VATA
@@ -19,7 +20,7 @@ def langt_kvar(varv):
     """True om varv (aterstaende eller totalt) racker for en 'long race'-replik."""
     return bool(varv) and varv >= LANGT_KVAR
 
-VERSION = "2026-11-27 ap"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-09 au"   # visas vid start, sa att man ser om filen ar bytt
 
 ORD = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight",
        9: "nine"}
@@ -88,6 +89,14 @@ def mening(*delar):
     return " ".join(d for d in delar if d) or None
 
 
+# Version au: delar man kan fraga om. "wing" utan "rear" ar framvingen.
+SKADA_GRUPPER = {"front wing": ("front left wing", "front right wing"),
+                 "rear wing": ("rear wing",), "floor": ("floor",), "diffuser": ("diffuser",),
+                 "sidepod": ("sidepod",), "engine": ("engine",), "gearbox": ("gearbox",)}
+SKADA_DEL_ORD = [("rear wing", r"\brear wing\b"), ("front wing", r"\b(front )?wing\b"),
+                 ("floor", r"\bfloor\b"), ("diffuser", r"\bdiffuser\b"),
+                 ("sidepod", r"\bside ?pods?\b"), ("engine", r"\b(engine|power unit)\b"),
+                 ("gearbox", r"\bgear ?box\b")]
 DACK_PROGNOS_MIN = 4   # varv kvar: farre an sa sags ingen prognos for dacken (loggen 2026-11-07)
 VINGE_SENT_KVAR = 3    # varv kvar (inkl. pagaende): ingen ny framvinge sa sent (version ak)
 VINGE_EXTREM = 75      # % framvingeskada: ny vinge lonar sig anda (utom sista varvet)
@@ -315,9 +324,16 @@ class Rapporter:
         lopp_kvar = self.t.varv_kvar()
         if lopp_kvar is not None and lopp_kvar < DACK_PROGNOS_MIN:
             kvar = None                       # slutet av racet: ingen framskrivning
-        if kvar is not None:
+        if kvar is not None and lopp_kvar is not None and kvar >= lopp_kvar + 1:
+            # Version au: racker till mal, sag det i ord (loggen 2026-12-09 17:51:53:
+            # "about 21 laps left in them" med 5 varv kvar)
+            kv = self.b.mall("svar_dack_racet_ut")
+        elif kvar is not None:
             kv = (self.b.mall("svar_dack_kvar", varv=max(1, round(kvar))) if kvar >= 0.5
                   else self.b.mall("svar_dack_slut"))
+        if kv:
+            tt = None       # version au: takten behovs inte nar prognosen sags (farre siffror,
+                            # och inte "by our numbers" tva ganger i samma svar)
         return mening(text, hjul, tt, kv)
 
     def dack_rutin(self):
@@ -514,6 +530,26 @@ class Rapporter:
         else:
             dack = self.b.mall("svar_dack_for_tidigt")
         return mening(self.bransle(), dack)
+
+    def skada_del(self, text):
+        """Version au: fragan galler en viss del ("damage the wing"). Svara om den delen,
+        inte om det som ar mest skadat (loggen 2026-12-09 17:57:01: motor och vaxellada)."""
+        s = self._skador()
+        if s is None:
+            return None
+        grupp = next((g for g, m in SKADA_DEL_ORD if re.search(m, text)), None)
+        if grupp is None:
+            return self.skada()
+        delar = SKADA_GRUPPER[grupp]
+        p, d = max((s.get(d, 0), d) for d in delar)
+        if p < 5:
+            return self.b.mall("svar_skada_del_ok", **{"del": grupp})
+        from dack import skada_effekt
+        if grupp == "front wing" and all(s.get(x, 0) >= 5 for x in delar):
+            text = self.b.mall("svar_skada_framvinge", procent=p)
+        else:
+            text = self.b.mall("svar_skada", **{"del": d, "procent": p})
+        return mening(text, skada_effekt(self.b, d, p))
 
     def skada(self):
         s = self._skador()
