@@ -147,6 +147,7 @@ class DackSvar(Hjalp):
     def svar(self, lopp_kvar, dack_kvar):
         from unittest import mock
         self.starta(varv=54, varv_totalt=58, slitage=(13, 11, 10, 9), dackalder=4)
+        self.s.t.jag().stopp = 1         # version av: stoppet ar gjort (annars "stopp kvar")
         r = self.s.rapp
         with mock.patch.object(r.h, "slitage_takt", return_value=3.0), \
                 mock.patch.object(r, "dack_varv_kvar", return_value=dack_kvar), \

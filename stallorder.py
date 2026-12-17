@@ -9,7 +9,7 @@
 
 import time
 
-VERSION = "2026-11-29 ar"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-17 av"   # visas vid start, sa att man ser om filen ar bytt
 
 NARA = 1.0          # sek: stallkamraten sa nara bakom
 SNABBARE = 0.4      # sek per varv: "klart snabbare" (tva varv i rad)
@@ -112,6 +112,9 @@ class Stallorder:
         # Let him through: han ar precis bakom, nara, klart snabbare och ingen annan hotar
         if self.slapp_antal or han.pos != jag.pos + 1 or kvar is None or kvar <= 1:
             return
+        box = getattr(self.p.samtal, "box_varv", None)
+        if box is not None and box <= jag.varv:
+            return      # version av: du boxar detta varv (loggen 2026-12-17 19:55:45)
         gap = han.delta_fram_ms / 1000
         if not 0 < gap <= NARA:
             return

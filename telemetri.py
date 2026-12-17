@@ -10,7 +10,7 @@
 import struct
 import time
 
-VERSION = "2026-11-27 ap"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-17 av"   # visas vid start, sa att man ser om filen ar bytt
 
 HEADER = struct.Struct("<HBBBBBQfIIBB")                      # 29 byte
 LAP = struct.Struct("<IIHBHBHBHBfffBBBBBBBBBBBBBBBHHBfB")    # 57 byte per bil
@@ -288,6 +288,10 @@ class Telemetri:
                 prognos.append((minuter, vader, regn))
         self.prognos = sorted(prognos)
         self.pit_ideal, self.pit_senast, self.pit_ateranslut = d[682], d[683], d[684]
+        if self.varv_totalt > 1 and self.pit_senast >= self.varv_totalt:
+            # Version av: spelet kan ge ett senaste varv efter malet (loggen 2026-12-17
+            # 19:49:00: "latest lap 22" i ett race pa 18 varv). Faltet lases som forut.
+            self.pit_senast = self.varv_totalt - 1
         # Regnvarning (oforandrad logik)
         regn = max([r for m, v, r in prognos if 0 < m <= 15] or [0])
         # Version ap: spelets forsta sessionspaket kan visa fel vader (loggen 19:51:20:

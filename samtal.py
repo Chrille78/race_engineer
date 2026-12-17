@@ -13,7 +13,7 @@ import time
 from dack import BALANS, BEHOVER_FAS, FAS, balans_typ, fas_typ
 from rapporter import BANA_EN
 
-VERSION = "2026-12-09 au"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-17 av"   # visas vid start, sa att man ser om filen ar bytt
 
 SVARS_PAUS = (0.5, 1.0)   # sek naturlig paus fore svaret (version am: forut 1.2-2.2, radio check tog 2,7 s)
 
@@ -1264,7 +1264,20 @@ class Samtal:
         return self.r.pit_nar()
 
     def _box_fraga(self, _):
-        return self.r.box_fraga()
+        strategi = getattr(self.r, "strategi", None)
+        if strategi is not None:
+            strategi.ja_planen = False
+        svar = self.r.box_fraga()
+        if svar and strategi is not None and getattr(strategi, "ja_planen", False) \
+                and self.box_varv is None:
+            # Version av: "Yep, this lap. Box, box." ar ett beslut. Loggen 2026-12-17
+            # 19:55:37: inget stopp sattes, sa stallorder och strategin fortsatte som om
+            # inget sagts, och du fick saga box tva ganger till.
+            varv = self._varv()
+            text = self.planera_box()
+            if self.box_varv != varv:
+                return text                   # for sent i varvet: "box next lap"
+        return svar
 
     def _straff(self, _):
         return self.r.straff()

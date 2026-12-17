@@ -12,7 +12,7 @@
 
 import time
 
-VERSION = "2026-12-09 au"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-17 av"   # visas vid start, sa att man ser om filen ar bytt
 
 LAGE_EN = {0: "none", 1: "medium", 2: "hotlap", 3: "boost"}   # m_ersDeployMode
 OVERTAKE_GAP = 1.2     # sek till bilen framfor: da ar "overtake available" vard att saga
@@ -167,7 +167,13 @@ class Energi:
                 kod = "ers_attack_lagt" if sida == "fram" else "ers_forsvar_lagt"
             else:
                 continue
-            if self.p.mall(kod, prio=3, amne="ers", namn=self.r.namn(idx, sida)):
+            villkor = None
+            if sida == "fram" and so:
+                # Version av: aven en rad som redan ligger i kon stryks om "hold positions"
+                # hinner fore (loggen 2026-12-17 20:58:58 och 20:59:02)
+                villkor = lambda so=so, idx=idx: not so.skyddad(idx)
+            if self.p.mall(kod, prio=3, amne="ers", villkor=villkor,
+                           namn=self.r.namn(idx, sida)):
                 self.nara_sagt[sida] = nu
                 if kod.startswith("ers_attack_sista"):
                     self.p.attack_tid = nu      # version au: pallrepliken vet om det

@@ -9,11 +9,12 @@
 import math
 import time
 
-VERSION = "2026-12-09 au"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-17 av"   # visas vid start, sa att man ser om filen ar bytt
 
 TRAFIK_FRAN, TRAFIK_TILL = 2.0, 6.0   # sek framfor dig pa banan
 TRAFIK_NARA = 0.5         # version au: narmare an TRAFIK_FRAN (men inte bredvid) = "right in front"
-TRAFIK_PAUS = 10          # sek mellan trafikanropen (version au: 45 -> 10, varje bil en gang per varv)
+TRAFIK_PAUS = 10          # sek mellan trafikanropen (version au: 45 -> 10)
+TRAFIK_GLOM = 20.0        # version av: sek framfor (eller inte langre varvad): bilen far namnas igen
 VIRTUELL_PAUS = 180       # sek mellan anropen om virtuell placering
 IKAPP_MIN_TAKT = 0.1      # sek per varv: minsta narmande som raknas
 IKAPP_PAUS = 240          # sek mellan prognoserna (om inget andrats)
@@ -30,7 +31,7 @@ class Taktik:
 
     def nollstall(self):
         self.trafik_sagt = 0.0
-        self.trafik_bilar = set()      # (bil, ditt varv) som redan namnts
+        self.trafik_bilar = {}         # version av: bil -> {"langt", "nara"} som redan sagts
         self.forlust = None            # beraknad depaforlust detta race (s)
         self.virtuell_sagt = (None, 0.0)
         self.ikapp_sagt = {}           # bil -> (varv kvar nar vi nar honom, tid)
@@ -61,13 +62,20 @@ class Taktik:
                 continue
             framfor = (b.distans - jag.distans) % t.banlangd      # meter framfor pa banan
             if jag.total - b.total < t.banlangd * 0.5:
+                self.trafik_bilar.pop(i, None)
                 continue                         # inte ett varv efter: inte varvad
             sek = framfor / fart
+            if sek > TRAFIK_GLOM:
+                self.trafik_bilar.pop(i, None)   # forbi eller langt bort: far namnas igen
             if sek > TRAFIK_TILL + 2:
                 continue
+            # Version av: varje bil en gang ("traffic coming"), och en gang till nar han ar
+            # precis framfor. Forut en gang per varv: Hulkenberg fem ganger pa 5 min nar
+            # avstandet stod still kring 6 s (loggen 2026-12-17 19:16-19:21).
+            sort = "nara" if sek < TRAFIK_FRAN else "langt"
             if b.pit:
                 bort.append(f"{self.r.namn(i, 'fram')} {sek:.1f} s i depan")
-            elif (i, jag.varv) in self.trafik_bilar:
+            elif sort in self.trafik_bilar.get(i, ()):
                 bort.append(f"{self.r.namn(i, 'fram')} {sek:.1f} s redan sagd")
             elif TRAFIK_NARA <= sek <= TRAFIK_TILL:
                 bilar.append((sek, i))
@@ -87,15 +95,17 @@ class Taktik:
             text = self.b.mall("trafik_tva", namn=namn[0], namn2=namn[1], sek=sek)
         if bort:
             print(f"  [trafik] valde {', '.join(namn[:len(bilar[:2])])}, inte: {'; '.join(bort)}")
-        nycklar = {(i, jag.varv) for _, i in bilar[:2]}
+        nycklar = [(i, "nara" if s < TRAFIK_FRAN else "langt") for s, i in bilar[:2]]
 
         def efter(spelad):
             if not spelad:                    # tystad (PTT, paus): far sagas igen
                 self.trafik_sagt = 0.0
-                self.trafik_bilar -= nycklar
+                for i, sort in nycklar:
+                    self.trafik_bilar.get(i, set()).discard(sort)
         if self.radio.sag(text, 3, amne="trafik", livstid=4, efter=self.samtal.bunden(efter)):
             self.trafik_sagt = nu
-            self.trafik_bilar |= nycklar
+            for i, sort in nycklar:
+                self.trafik_bilar.setdefault(i, set()).add(sort)
 
     def ska_tacka(self, i):
         """Bilen bakom (bil i, nara) har just svangt in: ar det lage att fraga om tackning?

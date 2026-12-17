@@ -20,7 +20,7 @@ def langt_kvar(varv):
     """True om varv (aterstaende eller totalt) racker for en 'long race'-replik."""
     return bool(varv) and varv >= LANGT_KVAR
 
-VERSION = "2026-12-09 au"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-17 av"   # visas vid start, sa att man ser om filen ar bytt
 
 ORD = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight",
        9: "nine"}
@@ -72,7 +72,8 @@ def varvtid(s):
     return f"{m} oh {r:.1f}" if r < 10 else f"{m} {r:.1f}"
 
 
-MALGANG_TAPP = 3    # version ap: sa manga platser ner fran start = ingen "nice job"
+MALGANG_TAPP = 2    # platser ner fran start = ingen "good points" (version ap: 3, version av: 2,
+                    # loggen 2026-12-17 21:05:58: "Good points today" och sedan "Not our day")
 STORT_TAPP = 3.0    # sek over basta utan kand orsak: han fragar vad som hande
 
 
@@ -318,13 +319,16 @@ class Rapporter:
         if s[varst] - min(s) >= 3:
             hjul = self.b.mall("svar_dack_varst", hjul=HJUL_EN[varst])
         takt = self.h.slitage_takt()
+        if takt and not self._takt_trovardig(takt, max(s)):
+            takt = None
         tt = self.b.mall("svar_dack_takt", takt=f"{takt:.1f}") if takt else None
         kvar = self.dack_varv_kvar()
         kv = None
         lopp_kvar = self.t.varv_kvar()
         if lopp_kvar is not None and lopp_kvar < DACK_PROGNOS_MIN:
             kvar = None                       # slutet av racet: ingen framskrivning
-        if kvar is not None and lopp_kvar is not None and kvar >= lopp_kvar + 1:
+        if (kvar is not None and lopp_kvar is not None and kvar >= lopp_kvar + 1
+                and not self.stopp_kvar()):
             # Version au: racker till mal, sag det i ord (loggen 2026-12-09 17:51:53:
             # "about 21 laps left in them" med 5 varv kvar)
             kv = self.b.mall("svar_dack_racet_ut")
@@ -335,6 +339,27 @@ class Rapporter:
             tt = None       # version au: takten behovs inte nar prognosen sags (farre siffror,
                             # och inte "by our numbers" tva ganger i samma svar)
         return mening(text, hjul, tt, kv)
+
+    def stopp_kvar(self):
+        """Version av: race med spelets depafonster (din plan) och du har inte stannat an.
+        Da sags inte att dacken racker till malet (loggen 2026-12-17 20:50:04: "Tyres will
+        make the end" ett varv efter "box next lap")."""
+        jag = self.t.jag()
+        return bool(self.t.ar_race() and jag and self.t.pit_ideal and not jag.stopp)
+
+    def _takt_trovardig(self, takt, slitage):
+        """Version av: slitaget per varv sags bara om det ar matt over minst halva dackets
+        alder, eller stammer med snittet (slitaget / aldern, spelets varden). Loggen
+        2026-12-17 19:19:09: "44 laps old, 24 percent worn ... 2.6 percent per lap", matt
+        over de fa varv programmet sett (racet fortsattes mitt i)."""
+        alder = self.t.dackalder
+        if not alder or alder < 4:
+            return True
+        sedda = len([v for v in self.h.stint() if v.get("slitage") is not None and not v["pit"]])
+        if sedda >= alder / 2:
+            return True
+        snitt = slitage / alder
+        return abs(takt - snitt) <= max(1.0, snitt)
 
     def dack_rutin(self):
         """Version ak: dacken nar ingen fragat (du kor). I ord, hogst en avrundad siffra
@@ -349,7 +374,7 @@ class Rapporter:
         lopp_kvar = self.t.varv_kvar()
         if lopp_kvar is not None and (lopp_kvar < DACK_PROGNOS_MIN or (
                 kvar_dack is not None and kvar_dack >= lopp_kvar + 1)):
-            if w < 70:
+            if w < 70 and not self.stopp_kvar():
                 return self.b.mall("rutin_dack_racker", dack=dack)
         lage = ("rutin_dack_fina" if w < 25 else "rutin_dack_bra" if w < 50
                 else "rutin_dack_slitna" if w < 70 else "rutin_dack_mycket_slitna")
@@ -789,7 +814,7 @@ class Rapporter:
             return self.b.mall("svar_ej_race")
         delar = [self.pit_fonster()]
         takt, s = self.h.slitage_takt(), self._slitage()
-        if takt and s and max(s) < 70:
+        if takt and s and max(s) < 70 and self._takt_trovardig(takt, max(s)):
             varv = max(1, round((70 - max(s)) / takt))
             delar.append(self.b.mall("svar_pit_uppskattning", varv=varv))
         return mening(*delar) or self.b.mall("svar_pit_for_tidigt")

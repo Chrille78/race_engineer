@@ -228,7 +228,7 @@ class Handelser(SystemTest):
         self.s.kor(1, delar={"front left wing": 25})
         self.s.kor(12)
         self.assertIsNone(self.s.samtal.fraga, self.s.radio.texter())
-        self.s.kor(24, sektor=1)
+        self.s.kor(32, sektor=1)      # version av: skadan sags 3,5 s senare (24 -> 32 s)
         s = self.s.samtal
         self.assertIsNotNone(s.fraga, self.s.radio.texter())
         self.assertEqual(s.fraga["kod"], "fraga_bil")
@@ -241,7 +241,7 @@ class Handelser(SystemTest):
         self.starta()
         self.s.kor(1, delar={"front right wing": 0})
         self.s.kor(1, delar={"front right wing": 51})
-        self.s.kor(12)
+        self.s.kor(18)      # version av: skaderepliken vantar 3,5 s (12 -> 18 s)
         s = self.s.samtal
         if s.fraga["kod"] == "fraga_bil":          # repliken fragade redan hur bilen kanns
             self.s.sag("bad"); self.s.kor(6)
@@ -285,7 +285,7 @@ class Handelser(SystemTest):
         self.s.paketomgang()
         self.s.plan._fraga_skada(redan_fragat=True)
         self.s.kor(1, delar={"front left wing": 60})
-        self.s.sag("wing gone"); self.s.kor(6)
+        self.s.sag("wing gone"); self.s.kor(16)   # version av: skaderepliken vantar 3,5 s (6 -> 16 s)
         self.assertEqual(s.fraga["kod"], "fraga_vinge")
 
     def test_flaggan_ger_sista_varvet_och_malgangen_position(self):

@@ -4,9 +4,9 @@
 # mot startplats, snabbaste varv, straff). Sags pa inrullningsvarvet ca 5 s efter
 # malgangsrepliken, och igen nar du fragar ("debrief").
 
-from rapporter import varvtid
+from rapporter import MALGANG_TAPP, varvtid
 
-VERSION = "2026-12-03 as"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-17 av"   # visas vid start, sa att man ser om filen ar bytt
 
 STOPP_SATTA = 2      # varv efter utfarten innan placeringen efter stoppet raknas
 MAX_MENINGAR = 4
@@ -23,6 +23,13 @@ class Berattelse:
         self.kontakter = []            # (varv, namn, sessionstid, grad)
         self.tappen = []               # version as: (varv, platser, sessionstid)
         self.snabbast = False
+        self.depa_vinster = []         # version av: (varv, platser, sessionstid) fran andras stopp
+
+    def depa_vinst(self, varv, platser):
+        """Version av: platser du fick for att bilar framfor gick i depan. De ar ingen
+        hojdpunkt (loggen 2026-12-17 21:06:05: "The big gains came on lap 10, 3 places")."""
+        if self.t.ar_race() and varv and platser > 0:
+            self.depa_vinster.append((varv, platser, self.t.sessionstid))
 
     def kontakt(self, namn, grad=1):
         jag = self.t.jag()
@@ -39,6 +46,7 @@ class Berattelse:
         2026-11-28 19:40:59: Leclerc fore en flashback)."""
         self.kontakter = [k for k in self.kontakter if len(k) < 3 or k[2] <= sessionstid]
         self.tappen = [k for k in self.tappen if k[2] <= sessionstid]
+        self.depa_vinster = [k for k in self.depa_vinster if k[2] <= sessionstid]
 
     def snabbaste_varv(self):
         self.snabbast = True
@@ -85,7 +93,8 @@ class Berattelse:
             a, b = varv[k - 1], varv[k]
             if a["pit"] or b["pit"] or not a.get("pos") or not b.get("pos"):
                 continue
-            vinst = a["pos"] - b["pos"]
+            vinst = a["pos"] - b["pos"] - sum(n for v, n, _ in self.depa_vinster
+                                              if v == b["nr"])
             if vinst >= 2 and (not basta or vinst > basta[1]):
                 basta = (b["nr"], vinst)
         if not basta:
@@ -118,8 +127,11 @@ class Berattelse:
         if grid and grid - pos >= 1:
             text = self.b.mall("berattelse_mal_upp", pos=pos,
                                platser="one place" if grid - pos == 1 else f"{grid - pos} places")
-        elif grid and pos - grid >= 1:
+        elif grid and pos - grid >= MALGANG_TAPP:
             text = self.b.mall("berattelse_mal_ner", pos=pos, grid=grid)
+        elif grid and pos - grid >= 1:
+            # Version av: en plats ner ar lugnt, som malgangsrepliken ("good points")
+            text = self.b.mall("berattelse_mal_ner_lite", pos=pos, grid=grid)
         else:
             text = self.b.mall("berattelse_mal_samma", pos=pos)
         return text

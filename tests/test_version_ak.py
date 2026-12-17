@@ -218,6 +218,7 @@ class DackRutin(Hjalp):
             v = varv(nr, 93.0)
             v["slitage"] = w
             self.s.h.lagg_till(v)
+        self.s.t.jag().stopp = 1         # version av: stoppet ar gjort (annars "stopp kvar")
         text = self.s.rapp.dack(rutin=True)
         self.assertTrue(text, text)
         self.assertFalse(SIFFRA.search(text), text)

@@ -24,7 +24,7 @@ class EgenGulFlagga(SystemTest):
         # Loggen: forst av banan, sedan "Yellow flag, yellow flag. Careful, no overtaking."
         self.starta()
         self.s.kor(2, ytor=GRUS, fart=60)                 # i gruset
-        self.s.kor(4, ytor=GRUS, fart=20, fia=3)          # spelet visar gul (for mig)
+        self.s.kor(8, ytor=GRUS, fart=20, fia=3)          # spelet visar gul (version av: 4 -> 8 s)
         t = self.s.radio.texter()
         self.assertFalse([x for x in t if x in BANK.mallar["gul_flagga"]], t)
         self.assertTrue([x for x in t if x in BANK.mallar["egen_incident"]], t)

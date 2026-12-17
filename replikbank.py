@@ -13,7 +13,7 @@ from collections import OrderedDict, deque
 
 from openpyxl import load_workbook
 
-VERSION = "2026-11-15 am"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-17 av"   # visas vid start, sa att man ser om filen ar bytt
 
 GAMLA_PRIO = {"hög": 1, "hog": 1, "mellan": 3, "låg": 4, "lag": 4}
 SLUT_MINNE = 6        # version ak: avslut ("Keep that rhythm.") som undviks i de narmaste valen
@@ -117,6 +117,7 @@ class Replikbank:
             self.mallar.setdefault(kod, texter)
         self._nyligen = {}
         self._slut_nyligen = deque(maxlen=SLUT_MINNE)
+        self._slut_sit = {}                    # version av: nyckel -> avslut i den situationen
         self._koder = OrderedDict()            # text -> kod for de senaste texterna
 
     def antal(self):
@@ -137,11 +138,27 @@ class Replikbank:
             nya = ([r for r in kandidater if slut(r) not in slut_nyligen]
                    or [r for r in unika if slut(r) not in slut_nyligen])
             kandidater = nya or kandidater
+        # Version av: inom samma situation gar avsluten runt innan nagot kommer igen
+        # (loggen 2026-12-17: "Don't let him back." tre ganger i position_gained, 260
+        # repliker med bara atta olika avslut). Regeln ovan (inte samma avslut som nyss)
+        # gar forst.
+        cache = self.__dict__.setdefault("_avslut_antal", {})
+        if nyckel not in cache:
+            cache[nyckel] = len({slut(r) for r in unika
+                                 if len(re.split(r"(?<=[.!?])\s+", r.strip())) > 1})
+        sit_slut = None
+        if cache[nyckel] >= 2:
+            sit_slut = self.__dict__.setdefault("_slut_sit", {}).setdefault(
+                nyckel, deque(maxlen=cache[nyckel] - 1))
+            kandidater = [r for r in kandidater if slut(r) not in sit_slut] or kandidater
         r = random.choice(kandidater)
         gamla.append(r)
         del gamla[:-max(1, min(20, len(unika) // 2))]
-        if slut_nyligen is not None and len(re.split(r"(?<=[.!?])\s+", r.strip())) > 1:
-            slut_nyligen.append(slut(r))
+        if len(re.split(r"(?<=[.!?])\s+", r.strip())) > 1:
+            if slut_nyligen is not None:
+                slut_nyligen.append(slut(r))
+            if sit_slut is not None:
+                sit_slut.append(slut(r))
         return r
 
     # ---------- Version am: senast anvanda repliker minns mellan passen ----------

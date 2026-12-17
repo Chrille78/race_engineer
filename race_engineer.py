@@ -11,6 +11,7 @@
 # upp i en egen trad och meddelar tillbaka via radio.kor_aterkopplingar().
 
 import argparse
+import importlib
 import os
 import queue
 import re
@@ -34,16 +35,16 @@ from samtal import FRASER, GISSNINGSBARA, Samtal, forstar
 from telemetri import Telemetri
 
 MAPP = os.path.dirname(os.path.abspath(__file__))
-VERSION = "2026-12-09 au"
+VERSION = "2026-12-17 av"
 # Vilken version varje fil ska ha. Bara filer som andrats far ny version.
-FORVANTAT = {"telemetri": "2026-11-27 ap", "samtal": "2026-12-09 au", "radioplan": "2026-12-09 au",
-             "rapporter": "2026-12-09 au", "radio": "2026-12-03 as", "radio_effekt": "2026-11-27 ap",
-             "ptt": "2026-11-14 ak", "replikbank": "2026-11-15 am", "historik": "2026-11-01 x",
-             "tavling": "2026-12-09 au", "dack": "2026-12-03 as", "rivaler": "2026-11-15 am",
+FORVANTAT = {"telemetri": "2026-12-17 av", "samtal": "2026-12-17 av", "radioplan": "2026-12-17 av",
+             "rapporter": "2026-12-17 av", "radio": "2026-12-03 as", "radio_effekt": "2026-11-27 ap",
+             "ptt": "2026-11-14 ak", "replikbank": "2026-12-17 av", "historik": "2026-11-01 x",
+             "tavling": "2026-12-09 au", "dack": "2026-12-03 as", "rivaler": "2026-12-17 av",
              "fokus": "2026-12-09 au",
-             "energi": "2026-12-09 au", "strategi": "2026-11-08 ah",
-             "stallorder": "2026-11-29 ar", "minne": "2026-12-05 at", "coach": "2026-11-15 am",
-             "taktik": "2026-12-09 au", "berattelse": "2026-12-03 as", "loggfil": "2026-11-15 am",
+             "energi": "2026-12-17 av", "strategi": "2026-12-17 av",
+             "stallorder": "2026-12-17 av", "minne": "2026-12-05 at", "coach": "2026-11-15 am",
+             "taktik": "2026-12-17 av", "berattelse": "2026-12-17 av", "loggfil": "2026-11-15 am",
              "kurvor": "2026-12-05 at", "setupjamfor": "2026-11-12 aj",
              "resurs": "2026-12-03 as", "traning": "2026-12-05 at",
              "bantips": "2026-12-09 au"}
@@ -53,9 +54,20 @@ PAUS_EFTER = 3   # sek efter paus/flashback: ett tomt tryck far inget "say again
 MODULER = list(FORVANTAT)
 
 
+def _modul(namn):
+    """Version av: aven filer som laddas forst vid behov (bantips.py laddas inne i fokus.py)
+    kontrolleras. Forut gav de alltid "VARNING, gamla filer" (loggarna 2026-12-17)."""
+    if namn not in sys.modules:
+        try:
+            importlib.import_module(namn)
+        except Exception:
+            return None
+    return sys.modules.get(namn)
+
+
 def visa_versioner():
     gamla = [m for m, v in FORVANTAT.items()
-             if getattr(sys.modules.get(m), "VERSION", None) != v]
+             if getattr(_modul(m), "VERSION", None) != v]
     if gamla:
         print(f"  [version] VARNING, gamla filer: {', '.join(m + '.py' for m in gamla)}")
     else:

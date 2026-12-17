@@ -20,7 +20,7 @@ import math
 
 from dack import LIVSLANG
 
-VERSION = "2026-11-08 ah"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-17 av"   # visas vid start, sa att man ser om filen ar bytt
 
 ORD = {1: "one", 2: "two", 3: "three", 4: "four"}
 SISTA_VARV = 3      # varv kvar: dar ar planen ointressant i rutinradion
@@ -111,7 +111,9 @@ class Strategi:
         return "in", "strategi_box_planen", {}
 
     def box_svar(self):
-        """Svar pa 'should I box' nar spelet har ett fonster."""
+        """Svar pa 'should I box' nar spelet har ett fonster. Version av: ja_planen = True
+        nar svaret ar "box this lap", sa att samtalet bestammer stoppet."""
+        self.ja_planen = False
         f, jag = self.fonster(), self.t.jag()
         if not f or not jag:
             return None
@@ -121,6 +123,7 @@ class Strategi:
         if not b:
             return None
         if b[0] == "in":
+            self.ja_planen = True
             return self.b.mall("svar_box_ja_planen")
         return self.b.mall(b[1], **b[2])
 

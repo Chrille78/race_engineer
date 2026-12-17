@@ -1326,3 +1326,27 @@ Ny fil: `bantips.py` (tipsen per bana och kurva, forst Baku).
 Ett aldre test har andrats avsiktligt: `test_radioplan.test_vingskada_utan_skadeanrop_fragar_anda` kor nu 25 s i stallet for 10 s innan vingfragan vantas (punkt 463).
 
 **Verifierat:** 880 tester (39 nya), grona med 24 slumpfron. De nya fraserna ar inte provade mot Vosk.
+
+
+# Version av: loggarna 2026-12-17 (race i 71 varv 19:08, race i Brasilien 19:39 och 20:28) och listan
+
+Testerna finns i `tests/test_version_av.py`. Varje punkt ar kontrollerad mot tidigare andringar. Ingen punkt vander pa en tidigare fix. Punkt 479 bygger vidare pa version au (punkt 470), punkt 480 pa version ak (avslut), punkt 481 pa version ak (skada fore flashback) och punkt 486 pa version ap (gransen for "good points").
+
+476. **"Box, box" som svar satte inget stopp** (19:55:37). Svaret "Yep, this lap. Box, box." pa "should I box" bestammer nu stoppet. Strategiraden i loggen skrivs bara nar beslutet andras (forut ca 80 rader).
+477. **Ingen stallorder "let him through" nar du boxar samma varv** (19:55:45).
+478. **Depafonstret slutar fore malet:** spelets "latest lap 22" i ett race pa 18 varv blir varv 17 (19:49:00, 19:55:23).
+479. **Varvade bilar en gang per bil:** "traffic coming" en gang, och en gang till nar han ar precis framfor. Kommer han over 20 s bort (forbi eller borta) far han namnas igen. Forut en gang per varv: Hulkenberg fem ganger pa 5 min (19:16-19:21).
+480. **Avsluten gar runt inom samma situation** innan nagot kommer igen ("Don't let him back." tre ganger). Regeln fran version ak (inte samma avslut som nyss) gar forst.
+481. **Skadan och "you okay?" vantar 3,5 s.** Alla 8 skaderapporter foljdes av en flashback inom 2-4 s. Pausar du hinner de strykas. Skadan raknas som sagd forst nar den horts, sa nasta krasch efter flashbacken sags.
+482. **Versionsvarningen for bantips.py var falsk:** filen laddas forst vid behov. Nu laddar versionskollen den sjalv.
+483. **Slitaget per varv sags bara nar det ar trovardigt:** matt over minst halva dackets alder, eller i linje med slitaget delat med aldern ("44 laps old, 24 percent ... 2.6 percent per lap", 19:19:09). Galler aven "tyres hit seventy percent in about ...".
+484. **"Hold positions" stoppar aven en attackrad som redan ligger i kon** (20:58:58 / 20:59:02), och dacktaktiken sager inte "attack early" mot stallkamraten (21:00:17).
+485. **"Tyres will make the end" sags inte fore det planerade stoppet** (20:50:04). Galler aven svaret nar du fragar.
+486. **Malgang och berattelse i samma ton:** tva platser ner fran start ger inte "good points" (forut tre). En plats ner ger en lugn mening i berattelsen i stallet for "Not our day" (21:05:58 / 21:06:05).
+487. **Andras depastopp ar ingen hojdpunkt:** platser du fick nar bilar framfor gick i depan raknas inte i "the big gains came on lap 10" (21:06:05).
+
+Replikbanken: ny mall berattelse_mal_ner_lite (4 varianter).
+
+Aldre tester har andrats avsiktligt: `test_radioplan` (tre skadetester far langre tid, punkt 481), `test_logg_1030.EgenGulFlagga` (4 -> 8 s, punkt 481), `test_version_ak.DackRutin` och `test_version_au.DackSvar` (stoppet ar gjort, punkt 485).
+
+**Verifierat:** 907 tester (27 nya), grona med 24 slumpfron.

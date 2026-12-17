@@ -25,7 +25,7 @@ from traning import Traning
 from tavling import Tavling
 from telemetri import DACK_EN, VADER_EN
 
-VERSION = "2026-12-09 au"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-17 av"   # visas vid start, sa att man ser om filen ar bytt
 
 AMNE_PAUS = 120     # sekunder innan samma amne ar lika intressant igen
 VINGE_SESSION_VANTA = 20   # sek: ingen vingfraga for skada som fanns nar sessionen borjade
@@ -42,6 +42,8 @@ FRAGAT_AMNE = 120        # version ap: sek efter din fraga om ett amne tar rutin
 VADER_BYTE_STABIL = 8    # sek nytt vader maste halla innan han sager att det andrats
 GUL_VANTA = 1.0     # sek innan gul flagga sags: hinner se om det ar du sjalv som ar av
 EGEN_PAUS = 30      # sek mellan "you okay?" efter egna incidenter
+INCIDENT_VANTA = 3.5  # version av: sek innan skadan / "you okay?" sags (hinner du spola
+                      # tillbaka stryks den, loggen 2026-12-17: alla 8 foljdes av en flashback)
 SLUT_ANDEL = 0.75   # sista varvet: ingen rutinradio efter sa stor del av varvet
 TRAFIK_M = 250      # meter: bil sa nara bakom vid depautfarten = varning
 FRAGANDE = re.compile(r"\?|feel|let us know|tell us|report|talk to us|how does|how's", re.I)
@@ -214,6 +216,7 @@ class Radioplan:
         self._forsvar_sagt = {}     # bil -> tid (version al: forsvar med sektor/kurva)
         self._temp_paminn = {}      # version an: (kall/varm, axel) -> (antal, temp)
         self._depa_namngiven = set()   # version ao: bilar som redan namnts som "pitted"
+        self._depa_berattelse = set()  # version av: bilar vars stopp gav dig en plats (berattelsen)
         self._depa_forra = {}       # version au: bil -> pit-status forra paketet
         self._session_start = time.time()   # version au: vingfragan vantar efter sessionsbyte
         self._skada_stor = {}       # version ao: del -> tid da den sades "badly damaged"
@@ -479,23 +482,35 @@ class Radioplan:
             return
         prio = prio or self.b.prio.get(sit, 3)
         villkor = efter = None
+        fordrojning = 0.0
         if sit in ("position_gained", "position_lost"):
             jag = self.t.jag()
             pos = jag.pos if jag else None
             villkor = lambda: self.t.jag() is not None and self.t.jag().pos == pos
         if sit == "damage":
             self.skada_tid = nu
-            if self.t.ny_skada:
-                self._fb_skada[self.t.ny_skada[0]] = (nu, self.t.ny_skada[1])
+            ny = self.t.ny_skada
             redan = False                   # version ah: skaderepliken fragar aldrig sjalv
             text = self._skada_med_effekt(text)
-            efter = self.samtal.bunden(lambda spelad: spelad and self._fraga_skada(redan))
+            fraga = self.samtal.bunden(lambda: self._fraga_skada(redan))
+            fordrojning = INCIDENT_VANTA
+
+            def efter(spelad, ny=ny, nu=nu):
+                # Version av: skadan raknas som sagd forst nar den horts. Stryks den (paus,
+                # flashback) far nasta krasch sagas direkt, inte "sades fore flashbacken".
+                if spelad:
+                    if ny:
+                        self._fb_skada[ny[0]] = (nu, ny[1])
+                    fraga()
+                elif self.senast_sit.get("damage") == nu:
+                    self.senast_sit.pop("damage", None)
         amne = "position" if sit.startswith("position") else sit
         if sit == "fastest_lap" and self.t.ar_race():
             self.berattelse.snabbaste_varv()
         if sit == "rain_coming" and self._regn_info():
             return                          # regnets ankomst i minuter sags i _regn_koll
-        if self.radio.sag(text, prio, amne=amne, villkor=villkor, efter=efter):
+        if self.radio.sag(text, prio, amne=amne, villkor=villkor, efter=efter,
+                          fordrojning=fordrojning):
             self.senast_sit[sit] = nu
             if sit in BEROM:
                 self._berom_tid = nu
@@ -548,6 +563,7 @@ class Radioplan:
             if b.pit and not self._depa_forra.get(i, 0) and b.resultat == 2:
                 self._depa_sedd[i] = nu
                 self._depa_namngiven.discard(i)      # ett nytt stopp far namnas igen
+                self._depa_berattelse.discard(i)
             self._depa_forra[i] = b.pit
         if jag.pos != self.ny_pos:
             self.ny_pos, self.ny_pos_tid = jag.pos, nu
@@ -561,6 +577,13 @@ class Radioplan:
             # Version an: bilen som just hamnat narmast bakom dig, inte den forsta
             # som syntes i depan (loggen 18:23-18:26: "Norris has pitted" sex ganger)
             # Version au: en bil som redan namnts far inte aran igen (ingen reserv)
+            depa = [i for i, sedd in self._depa_sedd.items()
+                    if nu - sedd < 20 and self.t.bilar[i].pos > jag.pos
+                    and i not in self._depa_berattelse]
+            if depa:
+                # Version av: berattelsen vet att platserna kom fran andras stopp
+                self._depa_berattelse.update(depa)
+                self.berattelse.depa_vinst(jag.varv, min(len(depa), forra - jag.pos))
             nya = [i for i, sedd in self._depa_sedd.items()
                    if nu - sedd < 20 and self.t.bilar[i].pos > jag.pos
                    and i not in self._depa_namngiven]
@@ -784,12 +807,13 @@ class Radioplan:
             self.chef_order_sagd = True
         return True
 
-    def mall(self, kod, prio=3, amne=None, behall=False, **v):
+    def mall(self, kod, prio=3, amne=None, behall=False, villkor=None, **v):
         nu = time.time()
         if nu - self.senast_sit.get(kod, 0) < self.inst.PAUS.get(kod, 0):
             return False
         text = self.b.mall(kod, **v)
-        if text and self.radio.sag(text, prio, amne=amne or kod, behall=behall):
+        if text and self.radio.sag(text, prio, amne=amne or kod, behall=behall,
+                                   villkor=villkor):
             self.senast_sit[kod] = nu
             return True
         return False
@@ -1014,8 +1038,11 @@ class Radioplan:
             self.gul_sagd = False
             if (nu - self.egen_sagd > EGEN_PAUS and nu - self.skada_tid > 10
                     and nu - self.tavling.kontakt_sagd > 10):
+                def efter(spelad, nu=nu):
+                    if not spelad and self.egen_sagd == nu:
+                        self.egen_sagd = -1e9     # version av: struken, far sagas igen
                 if self.radio.sag(self.b.mall("egen_incident"), 2, amne="egen_incident",
-                                  livstid=6):
+                                  livstid=6, fordrojning=INCIDENT_VANTA, efter=efter):
                     self.egen_sagd = nu
             return
         if self.radio.sag(self.b.mall("gul_flagga"), 1, amne="fia_flagga",
@@ -1328,7 +1355,10 @@ class Radioplan:
             if not beslut:
                 return
             riktning, kod, varden = beslut
-            print(f"  [strategi] varv {jag.varv}: {riktning} ({kod})")
+            if self._ideal.get("loggat") != (jag.varv, riktning, kod):
+                # Version av: bara nar beslutet andras (loggen 2026-12-17 19:55: ca 80 rader)
+                self._ideal["loggat"] = (jag.varv, riktning, kod)
+                print(f"  [strategi] varv {jag.varv}: {riktning} ({kod})")
             b, varv = self.b, jag.varv
             if riktning == "ute":
                 if self.mall(kod, prio=3, amne="pit_ideal", **varden):
