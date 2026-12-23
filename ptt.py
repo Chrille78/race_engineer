@@ -13,7 +13,7 @@ import wave
 from array import array
 from collections import deque
 
-VERSION = "2026-11-14 ak"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-23 aw"   # visas vid start, sa att man ser om filen ar bytt
 
 BAS_UDP = 0x00100000      # UDP Action 1 enligt specen, 2 = <<1 osv
 
@@ -21,6 +21,8 @@ BAS_UDP = 0x00100000      # UDP Action 1 enligt specen, 2 = <<1 osv
 # med din rost horde den "the" for "check damage" (igenkanning_test.py 2026-11-02).
 MODELLER = ["vosk-model-small-en-us-0.15"]
 TOPP_VARNING = 32000      # topp i inspelningen (av 32767): nara overstyrning
+TYST_TOPP = 150           # version aw: topp under detta = helt tyst, micken ar troligen av
+MISSAR_TIPS = 3           # version aw: sa manga forsok i rad utan ett ord: ar det ratt mick?
 VARNING_PAUS = 600        # sek mellan varningarna om mikrofonnivan
 ANDRA_PAUS = (0.5, 1.0, 0.0)   # sek tystnad runt ljudet i andra forsoket (provas i tur och ordning)
 FRI_MIN_SEK = 0.5         # kortare tryck far ingen fri tolkning (oavsiktliga tryck)
@@ -35,6 +37,17 @@ def valj_modell(mapp, installning):
         if os.path.isdir(os.path.join(mapp, namn)):
             return os.path.join(mapp, namn)
     return os.path.join(mapp, MODELLER[-1])
+
+
+def hitta_mikrofon(enheter, namn):
+    """Version aw: numret pa mikrofonen vars namn innehaller namn (t.ex. "Realtek"), annars
+    None. "Stereo Mix (Realtek)" och linjeingangar valjs bara om ingen mikrofon passar."""
+    traffar = [(i, d["name"].lower()) for i, d in enumerate(enheter)
+               if d["max_input_channels"] > 0 and namn.strip().lower() in d["name"].lower()]
+    for i, n in traffar:
+        if "mic" in n.replace("microsoft", "") or "mik" in n:
+            return i
+    return traffar[0][0] if traffar else None
 
 
 def topp(data):
@@ -232,6 +245,9 @@ class Lyssnare:
         self.gissningsbara = set(gissningsbara if gissningsbara is not None else fraser)
         self._varnad = 0.0
         self.mikrofon = mikrofon
+        self.mikrofon_namn = None         # version aw: den som faktiskt anvands (loggen)
+        self._missar = 0
+        self._mick_varnad = False
         self.rek, self._rek_hz, self._rek_ord = None, None, None
         self.hz = None
         self.vid_resultat, self.vid_tal_slut = vid_resultat, vid_tal_slut
@@ -254,12 +270,12 @@ class Lyssnare:
     def _kandidater(self):
         """Satt att oppna mikrofonen, i tur och ordning. Windows-mikrofoner finns ofta
         via flera ljudlager (MME, DirectSound, WASAPI) och vagrar ibland 16 000 Hz."""
-        sd = self.sd
+        sd, mick = self.sd, self._vald_mikrofon()
         try:
-            enhet = sd.query_devices(self.mikrofon, "input")
+            enhet = sd.query_devices(mick, "input")
         except Exception:
-            return [(self.mikrofon, 16000)]
-        ut = [(self.mikrofon, 16000), (self.mikrofon, int(enhet["default_samplerate"]))]
+            return [(mick, 16000)]
+        ut = [(mick, 16000), (mick, int(enhet["default_samplerate"]))]
         namn = enhet["name"][:25].lower()
         try:
             for i, d in enumerate(sd.query_devices()):
@@ -274,6 +290,24 @@ class Lyssnare:
                 sett.add(k)
                 unika.append(k)
         return unika
+
+    def _vald_mikrofon(self):
+        """Version aw: MIKROFON kan vara ett namn ("Realtek"). Da spelar det ingen roll vad
+        Windows har som standard (loggen 2026-12-23: headsetet G533 valdes)."""
+        if not isinstance(self.mikrofon, str) or not self.mikrofon.strip():
+            return self.mikrofon if self.mikrofon != "" else None
+        try:
+            enheter = list(self.sd.query_devices())
+        except Exception:
+            enheter = []
+        nr = hitta_mikrofon(enheter, self.mikrofon)
+        if nr is None and not self._mick_varnad:
+            self._mick_varnad = True
+            print(f"  [ptt] VARNING: hittar ingen mikrofon med namnet '{self.mikrofon}'. "
+                  "Anvander Windows standard.")
+            finns = dict.fromkeys(d["name"] for d in enheter if d["max_input_channels"] > 0)
+            print(f"        Finns: {', '.join(finns) or 'inga'}")
+        return nr
 
     def _oppna(self, tyst=False):
         senaste = None
@@ -290,7 +324,9 @@ class Lyssnare:
                 namn = self.sd.query_devices(enhet, "input")["name"]
             except Exception:
                 namn = str(enhet)
-            print(f"  [ptt] mikrofon: {namn}, {hz} Hz")
+            self.mikrofon_namn = namn
+            print(f"  [ptt] mikrofon: {namn}, {hz} Hz"
+                  + (" (Windows standard)" if self.mikrofon in (None, "") else ""))
             return True
         if not tyst:
             print(f"  [ptt] Mikrofonen gick inte att oppna: {senaste}")
@@ -444,10 +480,31 @@ class Lyssnare:
         if self._stopp_tid is not None:
             print(f"  [ptt] tolkat pa {time.perf_counter() - self._stopp_tid:.1f} s")
             self._stopp_tid = None
+        niva = topp(ljud)
+        tyst = not text and not fri and not gissning and niva < TYST_TOPP
+        self._miss_koll(bool(text or fri or gissning), niva, tyst)
         try:
-            self.vid_resultat(text, sakerhet, self._sek, okanda, gissning, fri)
+            if tyst:
+                self.vid_resultat(text, sakerhet, self._sek, okanda, gissning, fri, True)
+            else:
+                self.vid_resultat(text, sakerhet, self._sek, okanda, gissning, fri)
         except Exception as fel:
             print(f"  [fel i samtal] {fel}")
+
+    def _miss_koll(self, hort, niva, tyst):
+        """Version aw: nivan i loggen nar inget horts, och ett tips om fel mikrofon."""
+        if hort:
+            self._missar = 0
+            return
+        if self._sek <= 1.0:
+            return                            # for kort for att saga nagot (t.ex. en flashback)
+        self._missar += 1
+        print("  [ptt] helt tyst, ar micken pa?" if tyst else
+              f"  [ptt] inget ord hort, niva {100 * niva / 32768:.0f} %")
+        if self._missar == MISSAR_TIPS:
+            print(f"  [ptt] {self._missar} forsok i rad utan ett ord. Ar '{self.mikrofon_namn}' "
+                  "ratt mikrofon?")
+            print('        Annars: skriv t.ex. MIKROFON = "Realtek" i installningar.py')
 
     def _niva(self, ljud):
         """Uppmatt: toppar nara 32767 betyder att mikrofonen ar nara overstyrning."""

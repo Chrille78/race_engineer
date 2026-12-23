@@ -10,7 +10,7 @@
 import struct
 import time
 
-VERSION = "2026-12-17 av"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-23 aw"   # visas vid start, sa att man ser om filen ar bytt
 
 HEADER = struct.Struct("<HBBBBBQfIIBB")                      # 29 byte
 LAP = struct.Struct("<IIHBHBHBHBfffBBBBBBBBBBBBBBBHHBfB")    # 57 byte per bil
@@ -437,7 +437,11 @@ class Telemetri:
 
     def _varv_data(self, jag):
         fram, bak = self.fram(), self.bak()
+
+        def stopp(info):                     # version aw: (depastopp, i depan) for den bilen
+            return (self.bilar[info[0]].stopp, self.bilar[info[0]].pit) if info else None
         return {
+            "fram_stopp": stopp(fram), "bak_stopp": stopp(bak),
             "nr": jag.varv - 1, "tid": jag.sista_ms / 1000, "ogiltig": self._varv_ogiltig,
             "incident": self._varv_incident,
             "pit": self._varv_pit, "sc": self._varv_sc, "pos": jag.pos,
@@ -754,7 +758,8 @@ class Telemetri:
             # Specen: "The chequered flag has been waved" - galler ledaren, inte
             # nodvandigtvis oss. Var egen malgang kommer fran resultatstatus (se _lap).
             jag = self.jag()
-            if jag and jag.pos == 1 and jag.resultat == 2:
+            # Version aw: bara i race. I traning och kval kor du klart varvet
+            if jag and jag.pos == 1 and jag.resultat == 2 and self.ar_race():
                 self._malgang(nu)              # vi ar ledaren: flaggan ar var malgang
             else:
                 self._flagga = True

@@ -20,7 +20,7 @@ def langt_kvar(varv):
     """True om varv (aterstaende eller totalt) racker for en 'long race'-replik."""
     return bool(varv) and varv >= LANGT_KVAR
 
-VERSION = "2026-12-17 av"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-23 aw"   # visas vid start, sa att man ser om filen ar bytt
 
 ORD = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight",
        9: "nine"}
@@ -101,6 +101,8 @@ SKADA_DEL_ORD = [("rear wing", r"\brear wing\b"), ("front wing", r"\b(front )?wi
 DACK_PROGNOS_MIN = 4   # varv kvar: farre an sa sags ingen prognos for dacken (loggen 2026-11-07)
 VINGE_SENT_KVAR = 3    # varv kvar (inkl. pagaende): ingen ny framvinge sa sent (version ak)
 VINGE_EXTREM = 75      # % framvingeskada: ny vinge lonar sig anda (utom sista varvet)
+KVAL_DELAR = {5, 6, 10, 11}          # version aw: Q1, Q2 och Sprint Shootout 1, 2
+KVAL_SLUT = {7, 8, 9, 12, 13, 14}    # Q3, kort kval, ett varv, och samma for sprinten
 TREND_STILLA = 0.05    # sek per varv: mindre an sa = avstandet ar stilla (version ak)
 TREND_LITE = 0.1       # sek sedan mallinjen: mindre an sa = stilla
 
@@ -213,6 +215,8 @@ class Rapporter:
                 return self.b.mall("svar_bak_sist")
             return None
         kod = self._gapkod("svar_bak", b["gap"])
+        if kod == "svar_bak_nara" and b.get("skyddad"):
+            kod = "svar_bak"        # version aw: inget "defend" mot stallkamraten efter ordern
         if kod == "svar_bak_nara" and b["trend"] is not None and b["trend"] > 0 \
                 and tiondelar(b["trend"]):
             # Version am: du drar ifran, da inte "defend" (loggen 15:32:38: "He's close,
@@ -766,6 +770,40 @@ class Rapporter:
         delar.append(self.b.mall("start_lycka"))
         return mening(*delar)
 
+    def pass_slut(self):
+        """Version aw: slutet pa traning och kval. Pole bara i passet som avgor griden, och
+        \"as it stands\" sa lange nagon annan fortfarande kor."""
+        jag, t = self.t.jag(), self.t
+        if not jag or not jag.pos or t.ar_tidskorning():
+            return None
+        pos = jag.pos
+        if t.sessionstyp in KVAL_DELAR:
+            return self.b.mall("kval_del_slut", pos=pos)
+        if t.sessionstyp not in KVAL_SLUT:
+            return self.b.mall("traning_slut", pos=pos)
+        if any(b.resultat == 2 and b.pos for i, b in enumerate(t.bilar) if i != t.spelare):
+            return self.b.mall("kval_preliminart", pos=pos)
+        if pos == 1:
+            return self.b.mall("kval_pole")
+        return self.b.mall("kval_bra" if pos <= 10 else "kval_bak", pos=pos)
+
+    def basta_racevarv(self):
+        """Version aw: (tid, varv) for racets basta varv, eller None om programmet inte vet.
+        Startade programmet mitt i racet fylls varven i fran spelets Session History (loggen
+        2026-12-22 20:34:48: "best lap on lap 54", men bara varv 54-57 var sedda)."""
+        if not self.h.varv:
+            return None
+        forsta, sista = self.h.varv[0]["nr"], self.h.varv[-1]["nr"]
+        dina = {nr: v for nr, v in (self.t._spelar_varv or {}).items() if nr <= sista}
+        if forsta > 2 and not all(nr in dina for nr in range(2, forsta)):
+            return None
+        tider = {nr: ms / 1000 for nr, (ms, giltigt) in dina.items() if giltigt and 1 < nr < forsta}
+        tider.update({v["nr"]: v["tid"] for v in self.h.varv if self.h.ren(v)})
+        if not tider:
+            return None
+        nr = min(tider, key=tider.get)
+        return tider[nr], nr
+
     def malgang(self):
         """Efter malgang: tonen beror pa placeringen. Glad pa podiet, mycket glad vid vinst."""
         jag = self.t.jag()
@@ -786,10 +824,9 @@ class Rapporter:
         if not self.t.ar_race() or not jag:
             return None
         delar = []
-        rena = [v for v in self.h.varv if self.h.ren(v)]
-        if rena:
-            basta = min(rena, key=lambda v: v["tid"])
-            delar.append(self.b.mall("genomgang_basta", tid=varvtid(basta["tid"]), varv=basta["nr"]))
+        basta = self.basta_racevarv()
+        if basta:
+            delar.append(self.b.mall("genomgang_basta", tid=varvtid(basta[0]), varv=basta[1]))
         if jag.stopp:
             stopp = "one stop" if jag.stopp == 1 else f"{jag.stopp} stops"
             delar.append(self.b.mall("genomgang_stopp", stopp=stopp))

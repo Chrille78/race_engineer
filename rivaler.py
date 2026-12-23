@@ -3,7 +3,7 @@
 
 from telemetri import DACK_EN
 
-VERSION = "2026-12-17 av"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-23 aw"   # visas vid start, sa att man ser om filen ar bytt
 
 UT_VANTA = 3.0        # sek efter rivalens utfart innan placeringen sags (faltet satter sig)
 UNDERCUT_SEK = 0.8    # sek/varv snabbare pa nya dack = undercut-hot
@@ -200,8 +200,8 @@ class Rivaler:
             if not info or info["gap"] > 3.0:
                 continue
             so = getattr(self.p, "stallorder", None)
-            if sida == "fram" and so and so.skyddad(info["idx"]):
-                continue    # version av: ingen "attack early" efter "hold positions" (21:00:17)
+            if so and so.skyddad(info["idx"]):
+                continue    # version av (aw: aven bakat): ingen "attack early" efter "hold positions" (21:00:17)
             text = self.taktik_text(info["idx"], sida)
             if text:
                 b = self.t.bilar[info["idx"]]

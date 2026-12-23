@@ -13,7 +13,7 @@ import time
 from dack import BALANS, BEHOVER_FAS, FAS, balans_typ, fas_typ
 from rapporter import BANA_EN
 
-VERSION = "2026-12-17 av"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-23 aw"   # visas vid start, sa att man ser om filen ar bytt
 
 SVARS_PAUS = (0.5, 1.0)   # sek naturlig paus fore svaret (version am: forut 1.2-2.2, radio check tog 2,7 s)
 
@@ -596,7 +596,8 @@ class Samtal:
         print(f"  [beslut] varv {self._varv()}: {text}")
 
     # ---------- In ----------
-    def hantera(self, text, sakerhet=1.0, sek=1.0, okanda=0, gissning=None, fri=None):
+    def hantera(self, text, sakerhet=1.0, sek=1.0, okanda=0, gissning=None, fri=None,
+                tyst=False):
         text = (text or "").strip()
         fri = (fri or "").strip() or None
         self._senaste_text = normal(text or fri or "")
@@ -612,6 +613,13 @@ class Samtal:
             print(f"  [du] '{text or fri}' ar ingenjorens egna ord (eko), inget svar")
             return
         if not text:
+            if tyst:
+                # Version aw: micken ar avstangd eller fel (loggen 2026-12-22 20:33: tre "say
+                # again" fast det var helt tyst)
+                print(f"  [du] (helt tyst, {sek:.1f} s)")
+                if sek > 1.0:
+                    self._svara(self.b.mall("svar_mick_tyst"))
+                return
             print(f"  [du] (inget kandes igen, {sek:.1f} s)")
             if fri and self.fraga and self._svar_pa_fraga(fri, False):
                 print(f"  [du] fri tolkning som svar: '{fri}'")

@@ -6,7 +6,7 @@
 
 from rapporter import MALGANG_TAPP, varvtid
 
-VERSION = "2026-12-17 av"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-23 aw"   # visas vid start, sa att man ser om filen ar bytt
 
 STOPP_SATTA = 2      # varv efter utfarten innan placeringen efter stoppet raknas
 MAX_MENINGAR = 4
@@ -137,11 +137,10 @@ class Berattelse:
         return text
 
     def _basta_varv(self):
-        rena = [v for v in self.h.varv if self.h.ren(v)]
-        if not rena:
+        basta = self.p.r.basta_racevarv()
+        if not basta:
             return None
-        v = min(rena, key=lambda x: x["tid"])
-        return self.b.mall("genomgang_basta", tid=varvtid(v["tid"]), varv=v["nr"])
+        return self.b.mall("genomgang_basta", tid=varvtid(basta[0]), varv=basta[1])
 
     # ---------- Hela berattelsen ----------
     def text(self):

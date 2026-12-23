@@ -10,7 +10,7 @@ import time
 
 from rapporter import tiondelar, varvtid
 
-VERSION = "2026-12-09 au"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-23 aw"   # visas vid start, sa att man ser om filen ar bytt
 
 OGILTIGA_I_RAD = 3     # sa manga ogiltiga varv i rad -> "slapp till 90 %, ett rent varv"
 LUGN_VANTA = 4.0       # sek efter krasch/omstart innan han sager nagot
@@ -36,10 +36,13 @@ GAS_BROMS_MAX = 3      # version at: hogst sa manga gas+broms-rader per pass (en
 GAS_BROMS_VARV = 1.5   # version ao: sek per varv med gas och broms samtidigt
 GAS_BROMS_STALLE = 0.5 # sek pa ett stalle
 VAXEL_TIDIG = 0.80     # uppvaxling under sa stor del av hogsta varvtalet = tidig
+VAXEL_TIDIG_MIN = 4    # version aw: sa manga tidiga uppvaxlingar pa varvet, och minst
+VAXEL_TIDIG_ANDEL = 0.25   # sa stor del av dem (en enda efter en spinn racker inte)
 BEGRANSARE_SEK = 1.0   # sek pa begransaren per varv
 MOTOR_VARM = 130       # C
 SAMMA_HANDELSE = 10    # sek: krasch + omstart inom sa lang tid = en handelse
 KRASCH_FART = 60       # version am: km/h. En avakning raknas som krasch bara om farten
+KRASCH_IGANG = 100     # version aw: km/h. Forst da ar kraschen over och en ny kan raknas
 KRASCH_VANTA = 4.0     # sjunker under detta inom sa manga sek (spinn, stopp), annars inte
 PB_LANGT = 2.0         # sek: basta varvet i runnen langre an sa fran PB = ingen jamforelse
 # Version au: hjalplage i time trial (loggen 2026-12-09, Baku: sju krascher i slottet, "breathe"
@@ -79,6 +82,10 @@ class Fokus:
         self._rm_kollat = None        # version at: (varv, sektor) som kontrollerats
         self._gb_sagt = []            # version at: (varv, kurva) for gas+broms
         self._kanske = None           # avakning: blir det en krasch (farten sjunker)?
+        self._krasch_pagar = False    # version aw: tills du ar uppe i fart igen
+        self._krasch_over = -1e9      # version aw: nar du kom upp i fart
+        self._utvarv = False          # version aw: ut- eller invarv, raknas inte som red mist
+        self._matstart = 0.0          # version aw: varvdistansen dar matningen borjade
         self._forra_run_basta = None  # version an: basta rena varvet i forra runnen
         self._run_temp = {"fram": [], "bak": []}   # dacktemperatur under runnen
         self._plan_sagd = False
@@ -149,6 +156,12 @@ class Fokus:
         if (not self.t.ar_tidskorning() or nu - self._garage_tid < GARAGE_SKYDD
                 or (jag and jag.forarstatus == 0)):
             return
+        if self._krasch_pagar or nu - self._krasch_over < 5:
+            # Version aw: krasch, lange stilla och sedan omstart ar en handelse
+            self._krasch_pagar, self._krasch_over = False, -1e9
+            self._kanske = None
+            print("  [fokus] omstart (samma handelse)")
+            return
         self._handelse(nu, "omstart")
 
     def _handelse(self, nu, vad, distans=None):
@@ -188,8 +201,8 @@ class Fokus:
 
     def struket(self, distans, brott):
         """Ett struket varv i time trial (fran tavling). Track limits och vaggen raknas."""
-        if not self.t.ar_tidskorning():
-            return
+        if not self.t.ar_tidskorning() or self._krasch_pagar:
+            return                            # version aw: hor till kraschen som redan raknats
         nu = time.time()
         hjalp = self._kamp_incident(nu, distans, banan=brott != 30)
         if hjalp and not self._hjalp_vantar:
@@ -236,6 +249,7 @@ class Fokus:
         """In i garaget (time trial): kort sammanfattning av runnen, annars None."""
         nu = nu or time.time()
         self._garage_tid = nu
+        self._krasch_pagar = False
         run, self.run_varv = self.run_varv, []
         temp, self._run_temp = self._run_temp, {"fram": [], "bak": []}
         if not inne or not self.t.ar_tidskorning() or not run:
@@ -297,6 +311,11 @@ class Fokus:
         n = self.t.ta_styr_vandningar()
         ks = self.t.ta_korstil() if hasattr(self.t, "ta_korstil") else None
         t = self.t
+        utvarv, self._utvarv, self._matstart = self._utvarv, False, 0.0
+        if utvarv:
+            # Version aw: dacken varms med rattrorelser (loggen 2026-12-23 19:47:12, utvarvet)
+            self._fb_varv, self._fb_dist = False, None
+            return
         if self._fb_varv:
             # Version am: varvet hade en flashback. Version at: delen efter flashbacken
             # raknas om den ar minst RED_MIST_FB_ANDEL av varvet (loggen 2026-12-05: en
@@ -348,7 +367,7 @@ class Fokus:
         hel = bool(v and v.get("nr", 0) > 1 and self._korstil_varv > 1)
         if hel and ks["begr"] > BEGRANSARE_SEK:
             fynd.append("korstil_begransare")
-        elif hel and ks["uppv"] and ks["rpm_max"] and min(ks["uppv"]) < VAXEL_TIDIG * ks["rpm_max"]:
+        elif hel and self._tidiga_vaxlingar(ks):
             fynd.append("korstil_tidig")
         if ks["motor"] > MOTOR_VARM:
             fynd.append("korstil_motor")
@@ -358,6 +377,28 @@ class Fokus:
                 print(f"  [korstil] {kod}")
                 self.p.mall(kod, prio=3, amne="korstil")
                 return
+
+    @staticmethod
+    def _tidiga_vaxlingar(ks):
+        """Version aw: flera tidiga uppvaxlingar, inte en enda (loggen 2026-12-23 19:15:53:
+        en vaxling vid 3983 rpm, snittet var 11688)."""
+        if not ks["uppv"] or not ks["rpm_max"]:
+            return False
+        n = sum(1 for x in ks["uppv"] if x < VAXEL_TIDIG * ks["rpm_max"])
+        return n >= VAXEL_TIDIG_MIN and n >= VAXEL_TIDIG_ANDEL * len(ks["uppv"])
+
+    def _utvarv_koll(self, jag):
+        """Version aw: in- och utvarv raknas inte. I traning kan ut- och snabbvarvet ha samma
+        varvnummer, sa matningen borjar om nar snabbvarvet startar."""
+        if jag.forarstatus in (2, 3):
+            self._utvarv = True
+        elif self._utvarv and self.t.banlangd and 0 <= jag.distans < 0.5 * self.t.banlangd:
+            self._utvarv = False
+            self._matstart = jag.distans
+            self._rm_kollat = None
+            nollstall = getattr(self.t, "nollstall_varvmatning", None)
+            if nollstall:
+                nollstall()
 
     # ---------- Red mist och gas+broms (version at: ingenjoren sager till) ----------
     def _lage(self):
@@ -397,12 +438,13 @@ class Fokus:
         """Version at: vid sektorgranserna, rattkorrigeringarna hittills mot det vanliga."""
         t = self.t
         sektor = getattr(t, "sektor", 0) or 0
-        if not t.banlangd or sektor == 0 or jag.varv <= 1 or self._fb_dist == "vanta":
+        if (not t.banlangd or sektor == 0 or jag.varv <= 1 or self._fb_dist == "vanta"
+                or self._utvarv):
             return
         if (jag.varv, sektor) == self._rm_kollat:
             return
         self._rm_kollat = (jag.varv, sektor)
-        start = self._fb_dist if (self._fb_varv and isinstance(self._fb_dist, (int, float))) else 0
+        start = self._fb_dist if (self._fb_varv and isinstance(self._fb_dist, (int, float))) else self._matstart
         andel = (jag.distans - start) / t.banlangd
         bas = self._red_mist_bas()
         if not bas or andel < RED_MIST_SEKTOR:
@@ -464,15 +506,23 @@ class Fokus:
             return
         if self._fb_dist == "vanta":
             self._fb_dist = jag.distans       # version at: korningen ar igang efter flashbacken
+        self._utvarv_koll(jag)
         self._red_mist_under_varvet(jag)
         if t.ar_tidskorning():
-            if t.incident_tid and t.incident_tid - self._incident_sedd > INCIDENT_NY:
+            if self._krasch_pagar:
+                # Version aw: samma krasch tills du ar uppe i fart (loggen 2026-12-22 21:02:
+                # stilla i over 10 s raknades som en ny krasch, "Turn 2 has caught you twice")
+                self._incident_sedd = max(self._incident_sedd, t.incident_tid or 0.0)
+                if (t.fart or 0) >= KRASCH_IGANG:
+                    self._krasch_pagar, self._krasch_over = False, nu
+            elif t.incident_tid and t.incident_tid - self._incident_sedd > INCIDENT_NY:
                 self._incident_sedd = t.incident_tid
                 if nu - t.incident_tid < 5:
                     self._kanske = nu         # version am: krasch bara om farten sjunker
             if self._kanske is not None:
                 if t.fart is not None and t.fart < KRASCH_FART:
                     self._kanske = None
+                    self._krasch_pagar = True
                     self._handelse(nu, "krasch/spinn")
                 elif nu - self._kanske > KRASCH_VANTA:
                     self._kanske = None

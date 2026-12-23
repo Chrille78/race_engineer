@@ -9,12 +9,13 @@
 import math
 import time
 
-VERSION = "2026-12-17 av"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-23 aw"   # visas vid start, sa att man ser om filen ar bytt
 
 TRAFIK_FRAN, TRAFIK_TILL = 2.0, 6.0   # sek framfor dig pa banan
 TRAFIK_NARA = 0.5         # version au: narmare an TRAFIK_FRAN (men inte bredvid) = "right in front"
 TRAFIK_PAUS = 10          # sek mellan trafikanropen (version au: 45 -> 10)
 TRAFIK_GLOM = 20.0        # version av: sek framfor (eller inte langre varvad): bilen far namnas igen
+TRAFIK_TAG = 3            # version aw: sa manga varvade bilar inom TRAFIK_GLOM = ett tag
 VIRTUELL_PAUS = 180       # sek mellan anropen om virtuell placering
 IKAPP_MIN_TAKT = 0.1      # sek per varv: minsta narmande som raknas
 IKAPP_PAUS = 240          # sek mellan prognoserna (om inget andrats)
@@ -32,6 +33,7 @@ class Taktik:
     def nollstall(self):
         self.trafik_sagt = 0.0
         self.trafik_bilar = {}         # version av: bil -> {"langt", "nara"} som redan sagts
+        self.trafik_tag = False        # version aw: taget ar namnt, bara "right in front" nu
         self.forlust = None            # beraknad depaforlust detta race (s)
         self.virtuell_sagt = (None, 0.0)
         self.ikapp_sagt = {}           # bil -> (varv kvar nar vi nar honom, tid)
@@ -56,7 +58,7 @@ class Taktik:
         if nu - self.trafik_sagt < TRAFIK_PAUS or not t.banlangd or t.fart < 80:
             return
         fart = t.fart / 3.6
-        bilar, bort = [], []
+        bilar, bort, rad = [], [], 0
         for i, b in enumerate(t.bilar):
             if i == t.spelare or b.resultat != 2 or not b.pos or b.pos <= jag.pos:
                 continue
@@ -67,6 +69,8 @@ class Taktik:
             sek = framfor / fart
             if sek > TRAFIK_GLOM:
                 self.trafik_bilar.pop(i, None)   # forbi eller langt bort: far namnas igen
+            elif not b.pit:
+                rad += 1                         # version aw: varvade bilar pa rad framfor
             if sek > TRAFIK_TILL + 2:
                 continue
             # Version av: varje bil en gang ("traffic coming"), och en gang till nar han ar
@@ -77,18 +81,27 @@ class Taktik:
                 bort.append(f"{self.r.namn(i, 'fram')} {sek:.1f} s i depan")
             elif sort in self.trafik_bilar.get(i, ()):
                 bort.append(f"{self.r.namn(i, 'fram')} {sek:.1f} s redan sagd")
+            elif sort == "langt" and self.trafik_tag:
+                bort.append(f"{self.r.namn(i, 'fram')} {sek:.1f} s i taget")
             elif TRAFIK_NARA <= sek <= TRAFIK_TILL:
                 bilar.append((sek, i))
+        if not rad:
+            self.trafik_tag = False              # taget ar passerat
         if not bilar:
             return
         bilar.sort()
         namn = [self.r.namn(i, "fram") for _, i in bilar[:2]]
-        sek = round(bilar[0][0])
+        sek, tag = round(bilar[0][0]), False
         if bilar[0][0] < TRAFIK_FRAN:
             # Version au: en varvad bil som redan ar nara och inte varnats (loggen 2026-12-09
             # 17:55:29: "you didn't warn me about Hadjar")
             bilar = bilar[:1]
             text = self.b.mall("trafik_nara", namn=namn[0])
+        elif rad >= TRAFIK_TAG:
+            # Version aw: manga pa rad: taget en gang, sedan bara "right in front" (loggen
+            # 2026-12-22 20:26-20:34: 16 anrop pa 8 minuter)
+            tag, namn = True, namn[:1]
+            text = self.b.mall("trafik_tag", namn=namn[0], sek=sek)
         elif len(namn) == 1:
             text = self.b.mall("trafik_en", namn=namn[0], sek=sek)
         else:
@@ -100,10 +113,13 @@ class Taktik:
         def efter(spelad):
             if not spelad:                    # tystad (PTT, paus): far sagas igen
                 self.trafik_sagt = 0.0
+                if tag:
+                    self.trafik_tag = False
                 for i, sort in nycklar:
                     self.trafik_bilar.get(i, set()).discard(sort)
         if self.radio.sag(text, 3, amne="trafik", livstid=4, efter=self.samtal.bunden(efter)):
             self.trafik_sagt = nu
+            self.trafik_tag = self.trafik_tag or tag
             for i, sort in nycklar:
                 self.trafik_bilar.setdefault(i, set()).add(sort)
 

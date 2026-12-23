@@ -1350,3 +1350,32 @@ Replikbanken: ny mall berattelse_mal_ner_lite (4 varianter).
 Aldre tester har andrats avsiktligt: `test_radioplan` (tre skadetester far langre tid, punkt 481), `test_logg_1030.EgenGulFlagga` (4 -> 8 s, punkt 481), `test_version_ak.DackRutin` och `test_version_au.DackSvar` (stoppet ar gjort, punkt 485).
 
 **Verifierat:** 907 tester (27 nya), grona med 24 slumpfron.
+
+
+# Version aw: loggarna 2026-12-22 20:22, 2026-12-23 19:10 och 19:32 (hel sprinthelg) och listan
+
+Testerna finns i `tests/test_version_aw.py`. Varje punkt ar kontrollerad mot tidigare andringar. Ingen punkt vander pa en tidigare fix. Punkt 488 och 495 bygger vidare pa version au (punkt 472) respektive ap (punkt 402), punkt 491 pa version av (479), punkt 497 pa version av (484) och punkt 504 pa version at.
+
+488. **En krasch raknas en gang i time trial.** Stod du stilla i over 10 s raknades samma krasch igen ("Turn 2 has caught you twice", stallchefens order). Nu maste du upp i 100 km/h innan nasta kan raknas. Omstart eller struket varv under kraschen hor till den.
+489. **Vadret:** bara regn i rutinradion, inte sol och moln. I time trial aldrig av sig sjalv ("clear skies" nio ganger pa 12 min). Fragar du far du svar som forut.
+490. **Upprepningskollen raknar aven per amne:** `[upprepning] amne 9x svar_vader_nu (t.ex. ...)`, fran 6 ganger.
+491. **Varvade bilar pa rad:** tre eller fler inom 20 s ger "Train of backmarkers ahead" en gang, sedan bara "right in front" per bil tills taget ar borta (16 anrop pa 8 min).
+492. **"Best lap"** sags bara nar programmet kanner till hela racet (egna varv eller spelets Session History).
+493. **Trenden** raknas inte over den andra bilens depastopp ("growing, 5.8 seconds a lap").
+494. **"That lap went a bit sideways"** sags bara de forsta 35 % av nasta varv och inte pa sista varvet. Galler aven strukna varv och stora tapp.
+495. **"Short-shifting"** kraver minst fyra tidiga uppvaxlingar och minst en fjardedel av varvets. En enda vid 3983 rpm rackte forut.
+496. **Inget berom for omkorning under gul flagga** eller inom 10 s efter att den kom.
+497. **"Hold positions" stoppar aven forsvar mot stallkamraten:** sektorraden, batteriet, overtake, dacktaktiken och "defend" i avstandet bakat.
+498. **Helt tyst mikrofon:** "Nothing coming through on your side" i stallet for "say again". Loggen visar nivan nar inget ord hordes, och efter tre missar i rad fragar den om det ar ratt mikrofon.
+499. **`MIKROFON` kan vara ett namn,** t.ex. `"Realtek"`. "Stereo Mix" valjs inte om det finns en riktig mikrofon med namnet. Hittas den inte: varning, lista och Windows standard.
+500. **Latt skada (under 30 %) pa sista varvet sags inte.** Stor skada och punktering som forut.
+501. **Rekordvarvet raknas som ett berom,** sa omkorningen strax efter far inget till.
+502. **Slutet pa traning och kval:** egna repliker, ingen vinst och ingen stallchef. Pole sags bara i passet som avgor griden, och "as it stands" sa lange nagon annan kor. Flaggan i kval ar inte malgang.
+503. **Omkorningar kommenteras bara i race.**
+504. **Red mist och korstil raknar inte in- och utvarv.** Har utvarvet och snabbvarvet samma nummer borjar matningen om.
+505. **Ingen fraga om slicks i latt regn med hogst tva varv kvar.** Kraftigt regn fragar han om anda.
+506. **Gul flagga har 11 varianter** (forut 5), gron 5.
+
+Replikbanken: nya mallar trafik_tag, svar_mick_tyst, traning_slut, kval_del_slut, kval_preliminart, kval_pole, kval_bra och kval_bak.
+
+**Verifierat:** 959 tester (52 nya), grona med 24 slumpfron. Inte provat mot riktig mikrofon eller i spelet.

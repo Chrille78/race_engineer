@@ -25,7 +25,7 @@ from traning import Traning
 from tavling import Tavling
 from telemetri import DACK_EN, VADER_EN
 
-VERSION = "2026-12-17 av"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-23 aw"   # visas vid start, sa att man ser om filen ar bytt
 
 AMNE_PAUS = 120     # sekunder innan samma amne ar lika intressant igen
 VINGE_SESSION_VANTA = 20   # sek: ingen vingfraga for skada som fanns nar sessionen borjade
@@ -76,6 +76,9 @@ SLUT_VARV = 3
 TYST_FAKTOR = 1.3    # efter att du sagt "quiet" tva ganger i racet
 BERATTELSE_VANTA = 5 # sek efter malgangsrepliken
 REGN_PAMINN = 5      # minuter: ny paminnelse nar regnet ar sa nara
+TEMPO_FARSK = 0.35  # version aw: "that lap went sideways" bara sa har langt in pa nasta varv
+GUL_BEROM = 10      # version aw: sek efter en gul flagga utan berom for omkorningar
+REGN_FRAGA_KVAR = 2 # version aw: sa fa varv kvar: ingen fraga om slicks i latt regn
 SKADA_LUGN = 30     # % skada: under detta en lugn skadereplik (loggen 2026-11-07)
 SKADA_STOR = 50     # % framvinge: kraftig skada, ingen "manage it" (version aj)
 FORTSATT = r"manage|for now|nurse|keep pushing|keep an eye|bring it|carry on|push on|keep going"
@@ -364,6 +367,8 @@ class Radioplan:
     def situation(self, sit, prio=None):
         nu = time.time()
         if sit in ("position_gained", "position_lost"):
+            if not self.t.ar_race():
+                return              # version aw: ingen kamp om platser i traning och kval
             self.ovtk_tid = nu      # vanta tills placeringen hallit (se _position_koll)
             return
         if sit == "fastest_lap" and self.t.ar_tidskorning():
@@ -450,6 +455,13 @@ class Radioplan:
             return
         if sit in BEROM and nu - self._berom_tid < BEROM_PAUS:
             return                          # ett berom racker
+        if sit == "position_gained" and self._gult(nu):
+            return                          # version aw (loggen 2026-12-22 20:43:33)
+        if (sit == "damage" and self.t.ar_race() and self.t.varv_kvar() == 1
+                and self.t.ny_skada and self.t.ny_skada[1] < SKADA_LUGN):
+            # Version aw: latt skada strax fore mal (loggen 2026-12-23 19:22:48)
+            print(f"  [skada] {self.t.ny_skada[0]} {self.t.ny_skada[1]} %, sista varvet: sags inte")
+            return
         if (sit == "position_lost"
                 and nu - getattr(self.tavling, "stor_kontakt_tid", -1e9) < STOR_KONTAKT):
             return                          # lagesrapporten efter krocken tar det
@@ -486,7 +498,8 @@ class Radioplan:
         if sit in ("position_gained", "position_lost"):
             jag = self.t.jag()
             pos = jag.pos if jag else None
-            villkor = lambda: self.t.jag() is not None and self.t.jag().pos == pos
+            villkor = lambda: (self.t.jag() is not None and self.t.jag().pos == pos
+                               and not (sit == "position_gained" and self._gult(time.time())))
         if sit == "damage":
             self.skada_tid = nu
             ny = self.t.ny_skada
@@ -516,6 +529,10 @@ class Radioplan:
                 self._berom_tid = nu
             if sit.startswith("position"):
                 self.position_sagd = nu
+
+    def _gult(self, nu):
+        """Version aw: gul flagga nu, eller nyss (den blinkar)."""
+        return self.t.fia_flagga == 3 or nu - self.gul_tid < GUL_BEROM
 
     def _vinge_box_lage(self):
         """Race, framvingen kraftigt skadad och mer an ett varv kvar."""
@@ -719,6 +736,12 @@ class Radioplan:
                                  prio=3, vid_hord=hord)
         return False
 
+    def _regn_for_sent(self, lage):
+        """Version aw: latt regn och hogst tva varv kvar, ett stopp lonar sig inte (loggen
+        2026-12-23 20:14:30). Kraftigt regn fragar han om anda."""
+        kvar = self.t.varv_kvar()
+        return lage == "slicks_lattregn" and kvar is not None and kvar <= REGN_FRAGA_KVAR
+
     def _fragor(self, nu):
         s, t = self.samtal, self.t
         lage = self.r.vader_dack_lage()
@@ -727,7 +750,8 @@ class Radioplan:
         if not t.ar_race() or s.box_varv is not None or s.upptagen_av_fraga():
             return
         if (lage and nu - self.vader_lage_sedan >= VADER_STABIL[lage]
-                and nu - self.vader_fragad.get(lage, -1e9) > VADER_FRAGA_PAUS):
+                and nu - self.vader_fragad.get(lage, -1e9) > VADER_FRAGA_PAUS
+                and not self._regn_for_sent(lage)):
             self._vader_fraga(lage, lambda: self.vader_fragad.__setitem__(lage, time.time()))
             return
         if self._vinge_fraga():
@@ -872,7 +896,8 @@ class Radioplan:
             rekord = self.minne.basta_racevarv(self.t.bana)
             if rekord and v["tid"] < rekord and "basta_nagonsin" not in self._minne_sagt:
                 self._minne_sagt.add("basta_nagonsin")      # basta racevarvet har nagonsin
-                self.mall("minne_basta_nagonsin_kort", amne="snabbt_varv")
+                if self.mall("minne_basta_nagonsin_kort", amne="snabbt_varv"):
+                    self._berom_tid = time.time()   # version aw: raknas som ett berom
             else:
                 self.mall("nytt_basta_kort", amne="snabbt_varv")   # version aj: utan tid
             self.amne_tid["tempo"] = time.time()
@@ -937,6 +962,13 @@ class Radioplan:
     def malgang(self):
         """Vi har sjalva gatt i mal. Tonen beror pa placeringen (se rapporter.malgang)."""
         self.radio.rensa_rutin()            # inget gammalt avstand efter mallinjen
+        if not self.t.ar_race():
+            # Version aw: traning och kval ar inget race. Ingen vinst, ingen stallchef
+            # (loggen 2026-12-23 19:57:58 "You've won it" efter en traning)
+            text = self.r.pass_slut()
+            if text:
+                self.radio.sag(text, 2, amne="malgang", behall=True, livstid=20)
+            return
         text = self.r.malgang()
         self._spara_race()
         story = self.berattelse.text()
@@ -1712,7 +1744,10 @@ class Radioplan:
                 k.append((p, 3, "fram", (f["idx"], round(f["gap"], 1)),
                           lambda f=f: self.r.fram(f, rutin=True)))
             b = self.r.bak_info()
-            if b and b["gap"] < 1.0:
+            skyddad = bool(b and self.stallorder.skyddad(b["idx"]))   # version aw
+            if b:
+                b["skyddad"] = skyddad
+            if b and b["gap"] < 1.0 and not skyddad:
                 # Version al: forsvar med sektorn (och kurvan) dar han ar snabbare
                 ft = self._forsvar(b["idx"])
                 forra = self._forsvar_sagt.get(b["idx"], -1e9)
@@ -1757,12 +1792,22 @@ class Radioplan:
         if t:
             stort = t["diff"] is not None and abs(t["diff"]) >= 0.3
             p = 60 if stort else 30
-            if t["ogiltig"] or t["incident"] or (t["ren"] and t["basta"]
-                                                 and t["tid"] - t["basta"] >= 3.0):
+            sarskilt = t["ogiltig"] or t["incident"] or (t["ren"] and t["basta"]
+                                                         and t["tid"] - t["basta"] >= 3.0)
+            if sarskilt:
                 p = 75              # struket varv, snurr eller stort tapp: sag det snart
-            k.append((p, 3, "tempo", round(t["tid"], 1), lambda: self.r.tempo(rutin=True)))
+            # Version aw: sent pa nasta varv (eller pa sista varvet) ar "that lap" fel varv
+            # (loggen 2026-12-22 20:49:23, 52 s in pa sista varvet)
+            jag = self.t.jag()
+            sent = bool(sarskilt and (self.t.varv_kvar() == 1 or (
+                jag and self.t.banlangd and jag.distans > TEMPO_FARSK * self.t.banlangd)))
+            if not sent:
+                k.append((p, 3, "tempo", round(t["tid"], 1), lambda: self.r.tempo(rutin=True)))
         vi = self.r.vader_info()
-        if vi:
+        # Version aw: bara regn. Inte sol och moln, och i time trial bara nar du fragar eller
+        # nar vadret andras (loggen 2026-12-22: "clear skies" nio ganger pa 12 minuter)
+        if vi and not self.t.ar_tidskorning() and (
+                vi["nu"] >= 3 or vi["regn"][0] >= 30 or (vi["andring"] and vi["andring"][1] >= 3)):
             nyckel = (vi["nu"], vi["andring"], vi["regn"][0] // 20)
             ny = nyckel != self.amne_nyckel.get("vader")
             p = 70 if ny and (vi["andring"] or vi["regn"][0] >= 30) else 8

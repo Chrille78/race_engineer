@@ -12,7 +12,7 @@
 
 import time
 
-VERSION = "2026-12-17 av"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-23 aw"   # visas vid start, sa att man ser om filen ar bytt
 
 LAGE_EN = {0: "none", 1: "medium", 2: "hotlap", 3: "boost"}   # m_ersDeployMode
 OVERTAKE_GAP = 1.2     # sek till bilen framfor: da ar "overtake available" vard att saga
@@ -151,8 +151,8 @@ class Energi:
             if nu - max(self.nara_sagt.values()) < ERS_GEMENSAM:
                 continue                    # version ar: en batterirad at gangen (11:16:14/22)
             so = getattr(self.p, "stallorder", None)
-            if sida == "fram" and so and so.skyddad(idx):
-                continue                    # version ar: "hold positions" galler
+            if so and so.skyddad(idx):
+                continue                    # version ar: "hold positions" galler (aw: aven forsvar)
             if t.varv_kvar() == 1:
                 # Version ap: sista varvet, aldrig "harvest" (loggen 21:09:34)
                 kod = "ers_attack_sista" if sida == "fram" else "ers_forsvar_sista"
@@ -168,7 +168,7 @@ class Energi:
             else:
                 continue
             villkor = None
-            if sida == "fram" and so:
+            if so:
                 # Version av: aven en rad som redan ligger i kon stryks om "hold positions"
                 # hinner fore (loggen 2026-12-17 20:58:58 och 20:59:02)
                 villkor = lambda so=so, idx=idx: not so.skyddad(idx)
@@ -191,11 +191,15 @@ class Energi:
         aktiv = t.bilar[i].overtake_aktiv or 0
         forra_bil, forra = self.bak_forra
         self.bak_forra = (i, aktiv)
+        so = getattr(self.p, "stallorder", None)
+        if so and so.skyddad(i):
+            return                          # version aw: inget "defend" mot stallkamraten
         if (forra_bil == i and not forra and aktiv and gap <= FORSVAR_GAP
                 and nu - self.forsvar_tid > FORSVAR_PAUS and t.farsk(16)):
             if self.radio.sag(self.b.mall("forsvara_overtake", namn=self.r.namn(i, "bak")),
                               2, amne="overtake", livstid=4,
-                              villkor=lambda: self.t.bak() is not None):
+                              villkor=lambda: self.t.bak() is not None
+                              and not (so and so.skyddad(i))):
                 self.forsvar_tid = nu
 
     # ---------- Svar ----------

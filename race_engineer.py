@@ -35,20 +35,21 @@ from samtal import FRASER, GISSNINGSBARA, Samtal, forstar
 from telemetri import Telemetri
 
 MAPP = os.path.dirname(os.path.abspath(__file__))
-VERSION = "2026-12-17 av"
+VERSION = "2026-12-23 aw"
 # Vilken version varje fil ska ha. Bara filer som andrats far ny version.
-FORVANTAT = {"telemetri": "2026-12-17 av", "samtal": "2026-12-17 av", "radioplan": "2026-12-17 av",
-             "rapporter": "2026-12-17 av", "radio": "2026-12-03 as", "radio_effekt": "2026-11-27 ap",
-             "ptt": "2026-11-14 ak", "replikbank": "2026-12-17 av", "historik": "2026-11-01 x",
-             "tavling": "2026-12-09 au", "dack": "2026-12-03 as", "rivaler": "2026-12-17 av",
-             "fokus": "2026-12-09 au",
-             "energi": "2026-12-17 av", "strategi": "2026-12-17 av",
+FORVANTAT = {"telemetri": "2026-12-23 aw", "samtal": "2026-12-23 aw", "radioplan": "2026-12-23 aw",
+             "rapporter": "2026-12-23 aw", "radio": "2026-12-23 aw", "radio_effekt": "2026-11-27 ap",
+             "ptt": "2026-12-23 aw", "replikbank": "2026-12-17 av", "historik": "2026-12-23 aw",
+             "tavling": "2026-12-09 au", "dack": "2026-12-03 as", "rivaler": "2026-12-23 aw",
+             "fokus": "2026-12-23 aw",
+             "energi": "2026-12-23 aw", "strategi": "2026-12-17 av",
              "stallorder": "2026-12-17 av", "minne": "2026-12-05 at", "coach": "2026-11-15 am",
-             "taktik": "2026-12-17 av", "berattelse": "2026-12-17 av", "loggfil": "2026-11-15 am",
+             "taktik": "2026-12-23 aw", "berattelse": "2026-12-23 aw", "loggfil": "2026-11-15 am",
              "kurvor": "2026-12-05 at", "setupjamfor": "2026-11-12 aj",
              "resurs": "2026-12-03 as", "traning": "2026-12-05 at",
              "bantips": "2026-12-09 au"}
 UPPREPNING_MINST = 3   # "Avslutat": repliker som sagts minst sa manga ganger listas
+AMNE_MINST = 6         # version aw: samma mall sa manga ganger, aven med olika ord
 MENING_MIN_ORD = 4     # version at: kortare meningar ("Box, box.") raknas inte for sig
 PAUS_EFTER = 3   # sek efter paus/flashback: ett tomt tryck far inget "say again"
 MODULER = list(FORVANTAT)
@@ -106,6 +107,24 @@ def upprepningar(radio, minst=UPPREPNING_MINST, max_rader=15):
                   key=lambda x: (-x[0], x[1]))
     rader += [f"  [upprepning] med andra siffror {n}x '{k}'" for n, k in gpar[:max_rader]]
     return rader
+
+
+def upprepade_amnen(radio, bank, minst=AMNE_MINST, max_rader=10):
+    """Version aw: samma amne med olika ord (loggen 2026-12-22: vadret nio ganger, men kollen
+    visade bara 3x eftersom orden varierade)."""
+    raknare = getattr(radio, "sagda", None) or {}
+    antal, exempel = {}, {}
+    for kod, mallar in bank.mallar.items():
+        if kod in ("inledning", "avslutning"):
+            continue
+        monster = "|".join(re.sub(r"\\\{\w+\\\}", ".{1,40}?", re.escape(m)) for m in mallar)
+        m = re.compile(rf"(?:^|[.!?] )(?:{monster})", re.I)
+        for text, n in raknare.items():
+            if m.search(text):
+                antal[kod] = antal.get(kod, 0) + n
+                exempel.setdefault(kod, text)
+    par = sorted(((n, k) for k, n in antal.items() if n >= minst), key=lambda x: (-x[0], x[1]))
+    return [f"  [upprepning] amne {n}x {k} (t.ex. '{exempel[k]}')" for n, k in par[:max_rader]]
 
 
 def lag_prioritet():
@@ -417,9 +436,9 @@ def main():
         if lyssnare:
             lyssnare.stoppa(sek)
 
-    def resultat(text, sakerhet, sek, okanda=0, gissning=None, fri=None):
+    def resultat(text, sakerhet, sek, okanda=0, gissning=None, fri=None, tyst=False):
         radio.markera_kommunikation()
-        motor.inkommande.put((text, sakerhet, sek, okanda, gissning, fri))
+        motor.inkommande.put((text, sakerhet, sek, okanda, gissning, fri, tyst))
 
     ptt = PTT(I.PTT_TANGENT, I.PTT_UDP_KNAPP, I.PTT_LAGE, I.MAX_TAL_SEK, ptt_start, ptt_stopp)
     motor.ptt = ptt
@@ -481,7 +500,7 @@ def main():
             motor.tick(nu)
             resurs.tick(nu, radio, motor.aktiv)     # version as: sallan i pausen
     except KeyboardInterrupt:
-        rader = upprepningar(radio)
+        rader = upprepningar(radio) + upprepade_amnen(radio, bank)
         if rader:
             print(f"\n  [upprepning] sagt minst {UPPREPNING_MINST} ganger i den har korningen:")
             for rad in rader:

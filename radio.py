@@ -31,7 +31,7 @@ except ImportError:          # inte Windows: tyst testlage
 import radio_effekt
 from radio_effekt import skapa_wav
 
-VERSION = "2026-12-03 as"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-23 aw"   # visas vid start, sa att man ser om filen ar bytt
 
 LIVSTID = {1: 12, 2: 15, 3: 8, 4: 5}  # sekunder ett meddelande far vanta i kon
 # (1 = 12 s: tva kritiska samtidigt, t.ex. safety car + rod flagg, ska bada hinna sagas)
@@ -57,7 +57,7 @@ STAMNING_KOD = [   # replikens kod (situation eller mall) -> stamning. Forsta tr
     ("glad", re.compile(r"^(position_gained|fastest_lap|snabbast_igen|nytt_basta|minne_basta"
                         r"|tt_nytt_(pb|sessionsbasta)|malgang_(vinst|podium|upp)|depa_forbi"
                         r"|sektor_basta|svar_tempo_(pb|basta)|setup_jamfor(_kort)?_battre"
-                        r"|stall_tack|berattelse_snabbast)")),
+                        r"|stall_tack|kval_pole|berattelse_snabbast)")),
     ("glad", re.compile(r"^(stallchef_vinst|stallchef_pall|sista_varvet_pall)")),
 ]
 JUBEL_MAPP = "ljud"                   # jubel1.wav, jubel2.wav ... (garaget jublar)

@@ -1,7 +1,7 @@
 # Historik - kommer ihag varv for varv under sessionen (bara i RAM).
 # Allt har ar BERAKNAT av programmet utifran spelets varden.
 
-VERSION = "2026-11-01 x"   # visas vid start, sa att man ser om filen ar bytt
+VERSION = "2026-12-23 aw"   # visas vid start, sa att man ser om filen ar bytt
 
 
 UTLIGGARE = 2.5     # sek over basta: varvet raknas inte i snittet (snurr, trafik ...)
@@ -108,11 +108,18 @@ class Historik:
 
     def gap_trend(self, sida, idx):
         """Sekunder per varv som avstandet andras mot samma bil. + = avstandet okar."""
-        punkter = []
+        punkter, stopp = [], None
         for v in reversed(self.varv[-4:]):
             g = v[sida]
             if not g or g[0] != idx or v["pit"] or v["sc"]:
                 break
+            # Version aw: hans eget depastopp ar ingen trend (loggen 2026-12-22 20:33:44:
+            # "growing, 5.8 seconds a lap")
+            hans = v.get(f"{sida}_stopp")
+            if hans is not None:
+                if hans[1] or (stopp is not None and hans[0] != stopp):
+                    break
+                stopp = hans[0]
             punkter.append((v["nr"], g[1]))
         if len(punkter) < 3:
             return None

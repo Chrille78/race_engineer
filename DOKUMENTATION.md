@@ -452,7 +452,7 @@ Simulatorn börjar med 1 s på griden som i F1 25 (du startar P7), startljus och
 | "Fel format (2025)" | Sätt UDP Format till 2026 i spelet |
 | Ingen data | Kör `telemetri_test.py` och se om paket kommer |
 | "Kan inte lyssna på port 20777" | Ett annat program använder porten, stäng det |
-| "Mikrofonen gick inte att öppna" | Programmet provar själv flera sätt (16 000 Hz, mikrofonens egen hastighet, andra ljudlager) och försöker igen var 10:e sekund. Står det kvar: stäng program som håller mikrofonen (röstchatt, Discord), slå av "exklusiv kontroll" för mikrofonen i Windows, eller sätt `MIKROFON` (nummer från `--mikrofoner`). |
+| "Mikrofonen gick inte att öppna" | Programmet provar själv flera sätt (16 000 Hz, mikrofonens egen hastighet, andra ljudlager) och försöker igen var 10:e sekund. Står det kvar: stäng program som håller mikrofonen (röstchatt, Discord), slå av "exklusiv kontroll" för mikrofonen i Windows, eller sätt `MIKROFON` (en del av namnet, t.ex. `"Realtek"`, eller nummer från `--mikrofoner`). |
 | Röstkommandon startar inte alls | `pip install vosk sounddevice` |
 | Han ber dig upprepa ofta | Sänk `MIN_SAKERHET` lite, prata närmare mikrofonen |
 | Rösten hackar i spelet | Sänk `TTS_TRADAR` till 1, kör `forgenerera.py` |
